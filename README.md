@@ -27,7 +27,7 @@ Each directory in `tasks/` is one task: `task.json` (model, tools, schedule, the
 - The ideas radar, shown on `/ideas`: `ideas` collects and sorts small business owners' posts into problems, `ideas-judge` gives the biggest a verdict, `ideas-overview` sums up the board each night with what one person could build per category (`gym` and `gym-overview` are the same for gym apps, `uktr-b2b` and `uktr-b2c` with their overviews for trade between the UK and Turkey and for people going there as customers).
 - The job market tracker, shown on `/jobs`: `jobs-collect` collects UK developer adverts, `jobs-read` has Haiku read each one for its role, skills, sponsorship and fit.
 
-`/ideas`, `/jobs` and `/newsletters` (the newsletter issues as published) are behind the dashboard's login. CLAUDE.md has the details of every task and script.
+`/ideas`, `/jobs`, `/newsletters` (the newsletter issues as published) and `/vinted` (the reader's own search of Vinted's men's catalogue, ranked for value) are behind the dashboard's login. CLAUDE.md has the details of every task and script.
 
 ## Deploy (the Hetzner box)
 

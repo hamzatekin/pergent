@@ -1,0 +1,70 @@
+import { notFound, redirect } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { setResponseHeader } from "@tanstack/react-start/server";
+import { searchVinted, type VintedSearch } from "#src/vinted.ts";
+import type { Depth } from "../vinted-options.ts";
+import { PASSWORD, loggedIn } from "./admin.ts";
+import { nav, type Nav } from "./nav.ts";
+
+// How deep a search goes: pages per sort order, and how many of the best candidates are opened in depth.
+// Each is one request to Vinted, two sort orders always: Quick is two requests, Normal eight, Thorough
+// fourteen.
+const DEPTH: Record<Depth, { pages: number; deep: number }> = {
+  quick: { pages: 1, deep: 0 },
+  normal: { pages: 1, deep: 6 },
+  thorough: { pages: 2, deep: 10 },
+};
+
+export type VintedPage = {
+  nav: Nav;
+  params: { q: string; size: string; max: number | null; cond: string; kind: string; depth: Depth };
+  result: VintedSearch | null;
+};
+
+// The search is the reader's own shopping, so it sits behind the admin cookie like Homes and Jobs.
+function gate(next: string) {
+  if (!PASSWORD) throw notFound();
+  if (!loggedIn()) throw redirect({ to: "/admin/login", search: { next, failed: undefined } });
+  setResponseHeader("cache-control", "private, no-store");
+}
+
+export const getVintedPage = createServerFn({ method: "GET" })
+  .validator(
+    (data: { q?: string; size?: string; max?: number; cond?: string; kind?: string; depth?: Depth; force?: boolean }) => data,
+  )
+  .handler(async ({ data }): Promise<VintedPage> => {
+    gate("/vinted");
+    // nav() carries the task configs for the paper pages; this page needs only the sidebar, and dropping
+    // them keeps them out of its payload.
+    const { configs, ...sidebar } = await nav();
+    void configs;
+    const depth: Depth = data.depth ?? "normal";
+    const q = (data.q ?? "").trim().slice(0, 120);
+    // Knitwear is what the tab was built for, and the form's default; a URL's ?kind=any is explicit.
+    const kind = data.kind ?? "knitwear";
+    // Nothing is fetched until there is a query: opening the tab costs Vinted nothing.
+    const result = q
+      ? await searchVinted({
+          q,
+          size: data.size,
+          max: data.max,
+          cond: data.cond,
+          kind,
+          pages: DEPTH[depth].pages,
+          deep: DEPTH[depth].deep,
+          force: data.force,
+        })
+      : null;
+    return {
+      nav: sidebar,
+      params: {
+        q,
+        size: data.size ?? "",
+        max: data.max ?? null,
+        cond: data.cond ?? "",
+        kind,
+        depth,
+      },
+      result,
+    };
+  });

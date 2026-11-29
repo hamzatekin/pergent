@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as HomesRouteImport } from './routes/homes'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as LayoutRouteImport } from './routes/layout'
+import { Route as VintedRouteImport } from './routes/vinted'
 import { Route as AdminAuthedRouteImport } from './routes/admin/_authed'
 import { Route as AdminHomesRouteImport } from './routes/admin/homes'
 import { Route as AdminLoginRouteImport } from './routes/admin/login'
@@ -59,6 +60,11 @@ const JobsRoute = JobsRouteImport.update({
 const LayoutRoute = LayoutRouteImport.update({
   id: '/layout',
   path: '/layout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VintedRoute = VintedRouteImport.update({
+  id: '/vinted',
+  path: '/vinted',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminAuthedRoute = AdminAuthedRouteImport.update({
@@ -207,6 +213,7 @@ export interface FileRoutesByFullPath {
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
+  '/vinted': typeof VintedRoute
   '/admin': typeof AdminAuthedRouteWithChildren
   '/admin/homes': typeof AdminHomesRoute
   '/admin/login': typeof AdminLoginRoute
@@ -240,6 +247,7 @@ export interface FileRoutesByTo {
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
+  '/vinted': typeof VintedRoute
   '/admin/homes': typeof AdminHomesRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/logout': typeof AdminLogoutRoute
@@ -273,6 +281,7 @@ export interface FileRoutesById {
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
+  '/vinted': typeof VintedRoute
   '/admin/_authed': typeof AdminAuthedRouteWithChildren
   '/admin/homes': typeof AdminHomesRoute
   '/admin/login': typeof AdminLoginRoute
@@ -308,6 +317,7 @@ export interface FileRouteTypes {
     | '/homes'
     | '/jobs'
     | '/layout'
+    | '/vinted'
     | '/admin'
     | '/admin/homes'
     | '/admin/login'
@@ -341,6 +351,7 @@ export interface FileRouteTypes {
     | '/homes'
     | '/jobs'
     | '/layout'
+    | '/vinted'
     | '/admin/homes'
     | '/admin/login'
     | '/admin/logout'
@@ -373,6 +384,7 @@ export interface FileRouteTypes {
     | '/homes'
     | '/jobs'
     | '/layout'
+    | '/vinted'
     | '/admin/_authed'
     | '/admin/homes'
     | '/admin/login'
@@ -407,6 +419,7 @@ export interface RootRouteChildren {
   HomesRoute: typeof HomesRoute
   JobsRoute: typeof JobsRoute
   LayoutRoute: typeof LayoutRoute
+  VintedRoute: typeof VintedRoute
   AdminAuthedRoute: typeof AdminAuthedRouteWithChildren
   AdminHomesRoute: typeof AdminHomesRoute
   AdminLoginRoute: typeof AdminLoginRoute
@@ -456,6 +469,13 @@ declare module '@tanstack/react-router' {
       path: '/layout'
       fullPath: '/layout'
       preLoaderRoute: typeof LayoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vinted': {
+      id: '/vinted'
+      path: '/vinted'
+      fullPath: '/vinted'
+      preLoaderRoute: typeof VintedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/_authed': {
@@ -724,6 +744,7 @@ const rootRouteChildren: RootRouteChildren = {
   HomesRoute: HomesRoute,
   JobsRoute: JobsRoute,
   LayoutRoute: LayoutRoute,
+  VintedRoute: VintedRoute,
   AdminAuthedRoute: AdminAuthedRouteWithChildren,
   AdminHomesRoute: AdminHomesRoute,
   AdminLoginRoute: AdminLoginRoute,

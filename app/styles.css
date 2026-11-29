@@ -1205,6 +1205,126 @@ a.chip:active {
 .epc[data-band="G"] {
   @apply bg-[#e9153b] text-white;
 }
+/* The Vinted page (components/Vinted.tsx): a search over Vinted's men's catalogue, then the listings
+   ranked for value: each row its photo, what it is and why it scored as it did, the price and the value
+   score on the right. The form is its fields and the button on one line from sm up, two columns on a
+   phone. */
+.vinted-form {
+  @apply mb-3;
+}
+.vinted-form > form {
+  @apply grid grid-cols-2 items-end gap-2.5 rounded-xl bg-surface p-3 shadow-border sm:grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,0.7fr))_auto];
+}
+.vinted-field {
+  @apply flex min-w-0 flex-col gap-1;
+}
+.vinted-field > span {
+  @apply text-[11.5px] font-medium text-muted;
+}
+/* The query takes the whole first line on a phone, beside the filters from sm up. */
+.vinted-query {
+  @apply col-span-2 sm:col-span-1;
+}
+.vinted-input {
+  @apply h-8 w-full min-w-0 rounded-md border border-line bg-surface px-2 text-[13px] text-ink outline-none transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15;
+}
+.vinted-price-input {
+  @apply tabular-nums;
+}
+.vinted-busy {
+  @apply mt-2;
+}
+.vinted-photo {
+  @apply block;
+}
+.vinted-more {
+  @apply mt-2 px-1 text-[12.5px];
+}
+.vinted {
+  @apply overflow-hidden rounded-xl bg-surface shadow-border;
+}
+.vinted li {
+  @apply border-b border-line last:border-0;
+}
+.vinted-row {
+  @apply grid grid-cols-[72px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-3.5 py-3 hover:bg-bg sm:grid-cols-[88px_minmax(0,1fr)_auto];
+}
+.vinted-img {
+  @apply h-[96px] w-[72px] rounded-md bg-inset object-cover outline-1 -outline-offset-1 outline-black/10 sm:h-[117px] sm:w-[88px];
+}
+.vinted-main {
+  @apply flex min-w-0 flex-col gap-0.5;
+}
+.vinted-title {
+  @apply text-[13.5px] font-medium text-ink text-pretty;
+}
+.vinted-meta {
+  @apply flex flex-wrap gap-x-2 text-[12px] text-muted;
+}
+/* The dot ends the line it wraps on, never starts the next. */
+.vinted-meta span:not(:last-child)::after {
+  content: "·";
+  @apply ml-2 text-faint;
+}
+.vinted-why {
+  @apply text-[12px] text-soft text-pretty;
+}
+.vinted-flags {
+  @apply text-[12px] text-failed text-pretty;
+}
+/* The price and the value score: under the text on a phone, in their own column from sm up. */
+.vinted-side {
+  @apply col-start-2 flex flex-wrap items-baseline gap-x-2 sm:col-start-3 sm:row-start-1 sm:flex-col sm:items-end sm:gap-0;
+}
+.vinted-price {
+  @apply text-[14px] font-semibold tabular-nums text-ink;
+}
+.vinted-incl {
+  @apply text-[11.5px] tabular-nums text-faint;
+}
+.vinted-score {
+  @apply text-[11.5px] font-medium tabular-nums text-muted;
+}
+.vinted-score-bar {
+  @apply h-1 w-16 overflow-hidden rounded-full bg-inset;
+}
+.vinted-score-bar > span {
+  @apply block h-full rounded-full bg-accent;
+}
+/* The bar is drawn in tens rather than a per-listing inline width, which the CSP forbids (start.ts). */
+.vinted-score-bar[data-score="0"] > span {
+  width: 0;
+}
+.vinted-score-bar[data-score="10"] > span {
+  width: 10%;
+}
+.vinted-score-bar[data-score="20"] > span {
+  width: 20%;
+}
+.vinted-score-bar[data-score="30"] > span {
+  width: 30%;
+}
+.vinted-score-bar[data-score="40"] > span {
+  width: 40%;
+}
+.vinted-score-bar[data-score="50"] > span {
+  width: 50%;
+}
+.vinted-score-bar[data-score="60"] > span {
+  width: 60%;
+}
+.vinted-score-bar[data-score="70"] > span {
+  width: 70%;
+}
+.vinted-score-bar[data-score="80"] > span {
+  width: 80%;
+}
+.vinted-score-bar[data-score="90"] > span {
+  width: 90%;
+}
+.vinted-score-bar[data-score="100"] > span {
+  width: 100%;
+}
 /* The Ideas pages (components/Ideas.tsx): a radar's board in one of three views (below), and a problem's
    page with its counts and every post that raised it. */
 .trend {
