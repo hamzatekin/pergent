@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AmazonRouteImport } from './routes/amazon'
 import { Route as HomesRouteImport } from './routes/homes'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as LayoutRouteImport } from './routes/layout'
@@ -20,6 +21,7 @@ import { Route as AdminLoginRouteImport } from './routes/admin/login'
 import { Route as AdminLogoutRouteImport } from './routes/admin/logout'
 import { Route as AdminMutesRouteImport } from './routes/admin/mutes'
 import { Route as AdminSaveRouteImport } from './routes/admin/save'
+import { Route as AdminVintedRouteImport } from './routes/admin/vinted'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiReadRouteImport } from './routes/api/read'
 import { Route as ApiStatusRouteImport } from './routes/api/status'
@@ -45,6 +47,11 @@ import { Route as AdminAuthedRunsTaskRunIdFilesFileRouteImport } from './routes/
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AmazonRoute = AmazonRouteImport.update({
+  id: '/amazon',
+  path: '/amazon',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HomesRoute = HomesRouteImport.update({
@@ -95,6 +102,11 @@ const AdminMutesRoute = AdminMutesRouteImport.update({
 const AdminSaveRoute = AdminSaveRouteImport.update({
   id: '/admin/save',
   path: '/admin/save',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminVintedRoute = AdminVintedRouteImport.update({
+  id: '/admin/vinted',
+  path: '/admin/vinted',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
@@ -210,6 +222,7 @@ const AdminAuthedRunsTaskRunIdFilesFileRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/amazon': typeof AmazonRoute
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
@@ -220,6 +233,7 @@ export interface FileRoutesByFullPath {
   '/admin/logout': typeof AdminLogoutRoute
   '/admin/mutes': typeof AdminMutesRouteWithChildren
   '/admin/save': typeof AdminSaveRoute
+  '/admin/vinted': typeof AdminVintedRoute
   '/api/$': typeof ApiSplatRoute
   '/api/read': typeof ApiReadRoute
   '/api/status': typeof ApiStatusRoute
@@ -244,6 +258,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/amazon': typeof AmazonRoute
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
@@ -253,6 +268,7 @@ export interface FileRoutesByTo {
   '/admin/logout': typeof AdminLogoutRoute
   '/admin/mutes': typeof AdminMutesRouteWithChildren
   '/admin/save': typeof AdminSaveRoute
+  '/admin/vinted': typeof AdminVintedRoute
   '/api/$': typeof ApiSplatRoute
   '/api/read': typeof ApiReadRoute
   '/api/status': typeof ApiStatusRoute
@@ -278,6 +294,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/amazon': typeof AmazonRoute
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
@@ -288,6 +305,7 @@ export interface FileRoutesById {
   '/admin/logout': typeof AdminLogoutRoute
   '/admin/mutes': typeof AdminMutesRouteWithChildren
   '/admin/save': typeof AdminSaveRoute
+  '/admin/vinted': typeof AdminVintedRoute
   '/api/$': typeof ApiSplatRoute
   '/api/read': typeof ApiReadRoute
   '/api/status': typeof ApiStatusRoute
@@ -314,6 +332,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/amazon'
     | '/homes'
     | '/jobs'
     | '/layout'
@@ -324,6 +343,7 @@ export interface FileRouteTypes {
     | '/admin/logout'
     | '/admin/mutes'
     | '/admin/save'
+    | '/admin/vinted'
     | '/api/$'
     | '/api/read'
     | '/api/status'
@@ -348,6 +368,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/amazon'
     | '/homes'
     | '/jobs'
     | '/layout'
@@ -357,6 +378,7 @@ export interface FileRouteTypes {
     | '/admin/logout'
     | '/admin/mutes'
     | '/admin/save'
+    | '/admin/vinted'
     | '/api/$'
     | '/api/read'
     | '/api/status'
@@ -381,6 +403,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/amazon'
     | '/homes'
     | '/jobs'
     | '/layout'
@@ -391,6 +414,7 @@ export interface FileRouteTypes {
     | '/admin/logout'
     | '/admin/mutes'
     | '/admin/save'
+    | '/admin/vinted'
     | '/api/$'
     | '/api/read'
     | '/api/status'
@@ -416,6 +440,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AmazonRoute: typeof AmazonRoute
   HomesRoute: typeof HomesRoute
   JobsRoute: typeof JobsRoute
   LayoutRoute: typeof LayoutRoute
@@ -426,6 +451,7 @@ export interface RootRouteChildren {
   AdminLogoutRoute: typeof AdminLogoutRoute
   AdminMutesRoute: typeof AdminMutesRouteWithChildren
   AdminSaveRoute: typeof AdminSaveRoute
+  AdminVintedRoute: typeof AdminVintedRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiReadRoute: typeof ApiReadRoute
   ApiStatusRoute: typeof ApiStatusRoute
@@ -448,6 +474,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/amazon': {
+      id: '/amazon'
+      path: '/amazon'
+      fullPath: '/amazon'
+      preLoaderRoute: typeof AmazonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/homes': {
@@ -518,6 +551,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/save'
       fullPath: '/admin/save'
       preLoaderRoute: typeof AdminSaveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/vinted': {
+      id: '/admin/vinted'
+      path: '/admin/vinted'
+      fullPath: '/admin/vinted'
+      preLoaderRoute: typeof AdminVintedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/$': {
@@ -741,6 +781,7 @@ const ApiTasksRouteWithChildren = ApiTasksRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AmazonRoute: AmazonRoute,
   HomesRoute: HomesRoute,
   JobsRoute: JobsRoute,
   LayoutRoute: LayoutRoute,
@@ -751,6 +792,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminLogoutRoute: AdminLogoutRoute,
   AdminMutesRoute: AdminMutesRouteWithChildren,
   AdminSaveRoute: AdminSaveRoute,
+  AdminVintedRoute: AdminVintedRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiReadRoute: ApiReadRoute,
   ApiStatusRoute: ApiStatusRoute,

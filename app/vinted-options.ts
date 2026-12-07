@@ -5,6 +5,7 @@ export const SIZES = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"] as const;
 export const CONDITIONS = [
   ["", "Any condition"],
   ["new", "New"],
+  ["near_new", "Very good or new"],
   ["very_good", "Very good"],
   ["good", "Good"],
   ["satisfactory", "Satisfactory"],

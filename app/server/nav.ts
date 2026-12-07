@@ -18,6 +18,8 @@ export type Nav = {
   homes: boolean;
   /** The Vinted page, the reader's own shopping search: likewise. */
   vinted: boolean;
+  /** The Amazon page, the reader's own search of amazon.co.uk through ScraperAPI: likewise. */
+  amazon: boolean;
 };
 
 // What the sidebar shows on every page: a link per task in tab order (not a task with `tab: false`), the scheduler's state at the
@@ -41,6 +43,7 @@ export async function nav(): Promise<Nav & { configs: Map<string, TaskConfig> }>
     jobs: loggedIn() && all.includes("jobs-collect"),
     homes: loggedIn() && all.includes("homes"),
     vinted: loggedIn(),
+    amazon: loggedIn(),
     configs,
   };
 }

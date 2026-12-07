@@ -8,7 +8,7 @@ const SCHEDULER: Record<Nav["scheduler"], string> = { on: "Scheduler on", paused
 
 // Every page's frame: a sidebar from md up (the briefings, the dashboard, the scheduler's state), and
 // on a phone the same links as a row in the top bar instead. `header` is the bar's own row: the page's
-// title on the left, its actions on the right. `active` is a task name, "ideas", "jobs", "homes", "vinted", "newsletters" or "admin".
+// title on the left, its actions on the right. `active` is a task name, "ideas", "jobs", "homes", "vinted", "amazon", "newsletters" or "admin".
 export function Shell({ nav, active, header, children }: { nav: Nav; active: string; header: ReactNode; children: ReactNode }) {
   // A logged-in visit to any page counts as a read for the scheduler's dead man's switch
   // (src/scheduler.ts), so a reader who follows homes through Telegram and /homes keeps it going: once
@@ -54,6 +54,12 @@ export function Shell({ nav, active, header, children }: { nav: Nav; active: str
             <Link to="/vinted" className="nav-item" data-active={active === "vinted"}>
               <Icon name="tag" />
               Vinted
+            </Link>
+          )}
+          {nav.amazon && (
+            <Link to="/amazon" className="nav-item" data-active={active === "amazon"}>
+              <Icon name="search" />
+              Amazon
             </Link>
           )}
           {nav.newsletters && (
@@ -105,6 +111,11 @@ export function Shell({ nav, active, header, children }: { nav: Nav; active: str
             {nav.vinted && (
               <Link to="/vinted" className="mtab" data-active={active === "vinted"}>
                 Vinted
+              </Link>
+            )}
+            {nav.amazon && (
+              <Link to="/amazon" className="mtab" data-active={active === "amazon"}>
+                Amazon
               </Link>
             )}
             {nav.newsletters && (

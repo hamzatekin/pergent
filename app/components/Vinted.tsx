@@ -1,7 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { VintedPage } from "../server/vinted.functions.ts";
 import type { VintedItem } from "#src/vinted.ts";
+import type { AskItem, VintedAsk } from "#src/vinted-ask.ts";
 import { CONDITIONS, DEPTHS, KINDS, SIZES, type Depth } from "../vinted-options.ts";
 import { Shell } from "./Shell.tsx";
 
@@ -17,15 +18,50 @@ const paramsOf = (p: VintedPage["params"]) => ({
   depth: p.depth,
 });
 
-// The Vinted search: a query and a few of Vinted's own filters, then the listings ranked for value. The
-// form is a normal GET, so it works before the page hydrates; with the script it navigates in place and
-// keeps the results on screen while the next search runs.
+const FIT_LABEL: Record<number, string> = { 5: "Exactly it", 4: "Good fit", 3: "Would do" };
+const STEPS: VintedAsk["step"][] = ["planning", "searching", "judging", "checking"];
+
+// The Vinted search: what the reader wants in their own words (the model plans the searches and judges
+// the listings), or a query and a few of Vinted's own filters; then the listings ranked for value. The
+// described search is a form posting to /admin/vinted, which starts it and comes back here; the keyword
+// search is a normal GET, which with the script navigates in place and keeps the results on screen while
+// the next search runs. Both work before the page hydrates.
 export function VintedBoard({ data }: { data: VintedPage }) {
   const router = useRouter();
   const p = data.params;
   const r = data.result;
+  const asked = data.asked;
   const [busy, setBusy] = useState(false);
-  const [sort, setSort] = useState<"value" | "price">("value");
+  const [sort, setSort] = useState<"value" | "price" | "fit">("value");
+  const running = Boolean(asked && !asked.ended);
+
+  // A described search runs in the background: ask how it is getting on every 2 seconds until it ends.
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => router.invalidate(), 2_000);
+    return () => clearInterval(timer);
+  }, [running, router]);
+
+  // The button stays "Starting…" until the POST's page arrives; one brought back from the back-forward
+  // cache would keep it, so a shown page clears it.
+  useEffect(() => {
+    const shown = () => setBusy(false);
+    addEventListener("pageshow", shown);
+    return () => removeEventListener("pageshow", shown);
+  }, []);
+
+  function submitAsk(e: FormEvent<HTMLFormElement>) {
+    const form = e.currentTarget;
+    const ask = String(new FormData(form).get("ask") ?? "").replace(/\s+/g, " ").trim();
+    if (!ask || running) {
+      e.preventDefault();
+      return;
+    }
+    // The same words again, once the last answer is in, mean ask again rather than show it again.
+    const again = form.elements.namedItem("again");
+    if (again instanceof HTMLInputElement) again.value = asked?.ended && ask.toLowerCase() === asked.ask.toLowerCase() ? "1" : "";
+    setBusy(true);
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -55,7 +91,9 @@ export function VintedBoard({ data }: { data: VintedPage }) {
       <h1 className="crumb">
         <span className="crumb-task">Vinted</span>
       </h1>
-      <span className="note">{r ? `${r.items.length} listings` : "Search the men's catalogue"}</span>
+      <span className="note">
+        {asked ? (asked.ended ? `${asked.items.length} picks` : "Working…") : r ? `${r.items.length} listings` : "Search the men's catalogue"}
+      </span>
     </>
   );
 
@@ -67,7 +105,37 @@ export function VintedBoard({ data }: { data: VintedPage }) {
         when Vinted says no; a search is kept for 15 minutes.
       </p>
 
-      <div className="vinted-form">
+      <form key={p.ask} className="vinted-ask" method="post" action="/admin/vinted" onSubmit={submitAsk}>
+        <input type="hidden" name="again" defaultValue="" />
+        <label className="vinted-field">
+          <span>Describe what you want</span>
+          <textarea
+            className="vinted-input vinted-textarea"
+            name="ask"
+            rows={3}
+            maxLength={500}
+            defaultValue={p.ask}
+            placeholder="Something like a fleece, a second layer to keep me warm at work. Used is fine but it has to be nice to wear. Medium."
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !running) e.currentTarget.form?.requestSubmit();
+            }}
+          />
+        </label>
+        <div className="vinted-ask-foot">
+          <span className="note">The model turns it into a few searches, reads what they find and keeps what fits.</span>
+          <button className="btn primary" type="submit" disabled={busy || running}>
+            {running ? "Working…" : busy ? "Starting…" : "Find it"}
+          </button>
+        </div>
+      </form>
+
+      {asked && <AskView asked={asked} sort={sort} setSort={setSort} />}
+      {p.ask && !asked && (
+        <p className="note vinted-progress">Not asked here in the last 15 minutes, which is how long an answer is kept. Find it asks again.</p>
+      )}
+
+      <details className="vinted-form vinted-keywords" open={Boolean(p.q) && !p.ask}>
+        <summary>Search by keywords instead</summary>
         <form key={`${p.q}|${p.size}|${p.max}|${p.cond}|${p.kind}|${p.depth}`} method="get" action="/vinted" onSubmit={submit}>
           <label className="vinted-field vinted-query">
             <span>What are you looking for?</span>
@@ -122,8 +190,8 @@ export function VintedBoard({ data }: { data: VintedPage }) {
             {busy ? "Searching…" : "Search"}
           </button>
         </form>
-        {busy && <p className="note vinted-busy">Searching Vinted, one request at a time. This takes a few seconds.</p>}
-      </div>
+        {busy && !asked && <p className="note vinted-busy">Searching Vinted, one request at a time. This takes a few seconds.</p>}
+      </details>
 
       {r?.error && <p className="note failed">{r.error}</p>}
 
@@ -180,14 +248,109 @@ export function VintedBoard({ data }: { data: VintedPage }) {
         </>
       )}
 
-      {!r && <p className="note">Nothing is fetched until you search.</p>}
+      {!r && !p.ask && <p className="note">Nothing is fetched until you search.</p>}
     </Shell>
   );
 }
 
+// A described search: what the model made of it (the searches, each a link to run it by hand, and the
+// filters), how far it has got while it runs, then the picks ranked for value with the model's reason.
+function AskView({ asked: a, sort, setSort }: { asked: VintedAsk; sort: string; setSort: (s: "value" | "price" | "fit") => void }) {
+  const plan = a.plan;
+  const items = [...a.items].sort(
+    sort === "price" ? (x, y) => x.price - y.price : sort === "fit" ? (x, y) => y.fit - x.fit || y.score - x.score : (x, y) => y.score - x.score,
+  );
+  const step = STEPS.indexOf(a.step);
+  return (
+    <section className="vinted-plan-wrap">
+      {plan && (
+        <div className="vinted-plan">
+          <p className="vinted-want">{plan.want}</p>
+          <div className="vinted-plan-line">
+            {plan.queries.map((q) => (
+              <a
+                key={q}
+                className="chip"
+                href={`/vinted?q=${encodeURIComponent(q)}&kind=any${plan.size ? `&size=${plan.size}` : ""}${plan.max ? `&max=${plan.max}` : ""}${plan.cond ? `&cond=${plan.cond}` : ""}`}
+                title="Run this search by keywords"
+              >
+                {q}
+              </a>
+            ))}
+            <span className="note">
+              {[plan.size ? `size ${plan.size}` : "any size", plan.max ? `up to £${plan.max}` : "any price", plan.cond === "new" ? "new" : plan.cond === "near_new" ? "very good or new" : "any condition"].join(" · ")}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {!a.ended && (
+        <p className="note vinted-progress" aria-live="polite">
+          <span className="vinted-steps" aria-hidden="true">
+            {STEPS.map((s, n) => (
+              <span key={s} data-state={n < step ? "done" : n === step ? "now" : "next"} />
+            ))}
+          </span>
+          {a.progress}… This page updates itself; about a minute in all.
+        </p>
+      )}
+
+      {a.error && <p className="note failed">{a.error}</p>}
+      {a.note && <p className="note failed">{a.note}</p>}
+
+      {a.step === "done" && (
+        <>
+          <p className="note feed-note">
+            {a.seen} listings from {plan?.queries.length ?? 0} searches; the model read {a.read === a.seen ? "them all" : `the first ${a.read}`},
+            kept {a.items.length} that fit and {a.checked} were opened in depth · {a.took}s · ${a.costUsd.toFixed(3)}. Prices are the item;
+            the second figure adds Vinted's buyer protection, and shipping comes at checkout.
+          </p>
+          <nav className="feed-chips">
+            <button type="button" className="chip" data-active={sort === "value"} onClick={() => setSort("value")}>
+              Best value
+            </button>
+            <button type="button" className="chip" data-active={sort === "fit"} onClick={() => setSort("fit")}>
+              Best fit
+            </button>
+            <button type="button" className="chip" data-active={sort === "price"} onClick={() => setSort("price")}>
+              Cheapest
+            </button>
+            <span className="chips-gap" />
+            <AgainButton ask={a.ask} label="Ask again" />
+          </nav>
+          <ol className="vinted">
+            {items.map((i) => (
+              <VintedLine key={i.id} item={i} />
+            ))}
+          </ol>
+        </>
+      )}
+      {a.step === "failed" && (
+        <nav className="feed-chips">
+          <AgainButton ask={a.ask} label="Try again" />
+        </nav>
+      )}
+    </section>
+  );
+}
+
+// Run a finished ask once more, asking Vinted afresh: a form posting to /admin/vinted like the box.
+function AgainButton({ ask, label }: { ask: string; label: string }) {
+  return (
+    <form method="post" action="/admin/vinted">
+      <input type="hidden" name="ask" value={ask} />
+      <input type="hidden" name="again" value="1" />
+      <button type="submit" className="chip">
+        {label}
+      </button>
+    </form>
+  );
+}
+
 // One listing: its photo, what it is, the reasons it scored as it did, and any flags, with the price and
-// the value score on the right. The whole row links to the listing on Vinted.
-function VintedLine({ item: i }: { item: VintedItem }) {
+// the value score on the right; from a described search also how well the model thinks it fits, and why.
+// The whole row links to the listing on Vinted.
+function VintedLine({ item: i }: { item: VintedItem | AskItem }) {
   return (
     <li>
       <a href={i.url} target="_blank" rel="noopener noreferrer" className="vinted-row">
@@ -200,6 +363,12 @@ function VintedLine({ item: i }: { item: VintedItem }) {
             {i.brand && <span>{i.brand}</span>}
             {i.colour && <span>{i.colour}</span>}
           </span>
+          {"fit" in i && (
+            <span className="vinted-fit">
+              <span data-fit={i.fit}>{FIT_LABEL[i.fit]}</span>
+              {i.why && ` ${i.why}`}
+            </span>
+          )}
           {i.reasons.length > 0 && <span className="vinted-why">{i.reasons.join(" · ")}</span>}
           {i.flags.length > 0 && <span className="vinted-flags">{i.flags.join(" · ")}</span>}
         </span>

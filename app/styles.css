@@ -1325,6 +1325,157 @@ a.chip:active {
 .vinted-score-bar[data-score="100"] > span {
   width: 100%;
 }
+/* The Vinted page's described search: the box for the reader's own words with its button under it, the
+   keyword form folded under that, what the model made of the words (the searches as chips, the filters),
+   the steps while it works, and each pick's fit and reason in the accent above the code's reasons. */
+.vinted-ask {
+  @apply mb-3 flex flex-col gap-2 rounded-xl bg-surface p-3 shadow-border;
+}
+.vinted-textarea {
+  @apply h-auto min-h-[4.5rem] resize-y py-1.5 leading-snug;
+}
+.vinted-ask-foot {
+  @apply flex items-center justify-between gap-3;
+}
+.vinted-ask-foot .note {
+  @apply text-[12.5px];
+}
+.vinted-ask-foot .btn {
+  @apply shrink-0 whitespace-nowrap;
+}
+.vinted-keywords > summary {
+  @apply mb-2 flex w-fit cursor-pointer select-none list-none items-center gap-2 text-[13px] text-muted hover:text-ink;
+  -webkit-tap-highlight-color: transparent;
+}
+.vinted-keywords > summary::-webkit-details-marker {
+  display: none;
+}
+.vinted-keywords > summary::before {
+  content: "";
+  @apply size-0 shrink-0 border-y-[4px] border-l-[5px] border-y-transparent border-l-muted transition-[rotate] duration-200 ease-out motion-reduce:transition-none;
+}
+.vinted-keywords[open] > summary::before {
+  rotate: 90deg;
+}
+.vinted-plan-wrap {
+  @apply mb-4;
+}
+.vinted-plan {
+  @apply mb-3 flex flex-col gap-2 rounded-lg bg-bg px-3 py-2.5 shadow-border;
+}
+.vinted-want {
+  @apply text-[13px] text-soft text-pretty;
+}
+.vinted-plan-line {
+  @apply flex flex-wrap items-center gap-1.5;
+}
+.vinted-plan-line .note {
+  @apply ml-1 text-[12.5px];
+}
+.vinted-progress {
+  @apply mb-3 flex items-center gap-2.5;
+}
+.vinted-steps {
+  @apply flex shrink-0 gap-1;
+}
+.vinted-steps > span {
+  @apply h-1 w-4 rounded-full bg-inset shadow-border transition-colors duration-300 ease-out;
+}
+.vinted-steps > span[data-state="done"] {
+  @apply bg-accent shadow-none;
+}
+.vinted-steps > span[data-state="now"] {
+  @apply bg-accent/40 shadow-none;
+}
+.vinted-fit {
+  @apply text-[12.5px] text-ink text-pretty;
+}
+.vinted-fit > span {
+  @apply mr-0.5 font-medium text-accent;
+}
+.vinted-fit > span[data-fit="3"] {
+  @apply text-muted;
+}
+
+/* The Amazon page (components/Amazon.tsx): one query, Amazon's own first page in its order, each result
+   its photo, the title, where Amazon put it and what buyers said, and the price on the right. The form is
+   the field and the button on one line. */
+.amazon-form {
+  @apply mb-3;
+}
+.amazon-form > form {
+  @apply flex items-end gap-2.5 rounded-xl bg-surface p-3 shadow-border;
+}
+.amazon-form .vinted-query {
+  @apply col-span-1 flex-1;
+}
+.amazon-busy {
+  @apply mt-2;
+}
+.amazon {
+  @apply mt-3 overflow-hidden rounded-xl bg-surface shadow-border;
+}
+.amazon li {
+  @apply border-b border-line last:border-0;
+}
+.amazon-row {
+  @apply grid grid-cols-[72px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-3.5 py-3 hover:bg-bg sm:grid-cols-[88px_minmax(0,1fr)_auto];
+}
+.amazon-photo {
+  @apply block;
+}
+.amazon-img {
+  @apply h-[96px] w-[72px] rounded-md bg-surface object-contain p-1 outline-1 -outline-offset-1 outline-black/10 sm:h-[117px] sm:w-[88px];
+}
+.amazon-main {
+  @apply flex min-w-0 flex-col gap-1;
+}
+.amazon-title {
+  @apply line-clamp-3 text-[13.5px] font-medium text-ink text-pretty;
+}
+.amazon-meta {
+  @apply flex flex-wrap gap-x-2 text-[12px] text-muted;
+}
+.amazon-meta span:not(:last-child)::after {
+  content: "·";
+  @apply ml-2 text-faint;
+}
+.amazon-position {
+  @apply tabular-nums text-faint;
+}
+.amazon-stars {
+  @apply font-medium text-ink;
+}
+.amazon-badges {
+  @apply flex flex-wrap gap-1;
+}
+.amazon-badge {
+  @apply rounded-full px-1.5 text-[11px] font-medium leading-[18px];
+}
+.amazon-badge[data-kind="best"] {
+  @apply bg-accent/10 text-accent;
+}
+.amazon-badge[data-kind="choice"] {
+  @apply bg-[#fdf3e3] text-[#8a5a00];
+}
+.amazon-badge[data-kind="deal"] {
+  @apply bg-failed/10 text-failed;
+}
+.amazon-side {
+  @apply col-start-2 flex flex-wrap items-baseline gap-x-2 sm:col-start-3 sm:row-start-1 sm:flex-col sm:items-end sm:gap-0;
+}
+.amazon-price {
+  @apply text-[15px] font-semibold tabular-nums text-ink;
+}
+.amazon-no-price {
+  @apply text-[12.5px] font-medium text-muted;
+}
+.amazon-was {
+  @apply text-[12px] tabular-nums text-faint line-through;
+}
+.amazon-off {
+  @apply text-[11.5px] font-medium tabular-nums text-failed;
+}
 /* The Ideas pages (components/Ideas.tsx): a radar's board in one of three views (below), and a problem's
    page with its counts and every post that raised it. */
 .trend {

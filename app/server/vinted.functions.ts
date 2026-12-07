@@ -2,6 +2,7 @@ import { notFound, redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { searchVinted, type VintedSearch } from "#src/vinted.ts";
+import { readAsk, type VintedAsk } from "#src/vinted-ask.ts";
 import type { Depth } from "../vinted-options.ts";
 import { PASSWORD, loggedIn } from "./admin.ts";
 import { nav, type Nav } from "./nav.ts";
@@ -17,8 +18,11 @@ const DEPTH: Record<Depth, { pages: number; deep: number }> = {
 
 export type VintedPage = {
   nav: Nav;
-  params: { q: string; size: string; max: number | null; cond: string; kind: string; depth: Depth };
+  params: { q: string; size: string; max: number | null; cond: string; kind: string; depth: Depth; ask: string };
   result: VintedSearch | null;
+  /** The described search (?ask=), as far as it has got: the page polls it until it ends. Null when it has
+   * not been asked here in the last 15 minutes (the form's POST starts it, app/routes/admin/vinted.ts). */
+  asked: VintedAsk | null;
 };
 
 // The search is the reader's own shopping, so it sits behind the admin cookie like Homes and Jobs.
@@ -30,7 +34,16 @@ function gate(next: string) {
 
 export const getVintedPage = createServerFn({ method: "GET" })
   .validator(
-    (data: { q?: string; size?: string; max?: number; cond?: string; kind?: string; depth?: Depth; force?: boolean }) => data,
+    (data: {
+      q?: string;
+      size?: string;
+      max?: number;
+      cond?: string;
+      kind?: string;
+      depth?: Depth;
+      force?: boolean;
+      ask?: string;
+    }) => data,
   )
   .handler(async ({ data }): Promise<VintedPage> => {
     gate("/vinted");
@@ -42,8 +55,11 @@ export const getVintedPage = createServerFn({ method: "GET" })
     const q = (data.q ?? "").trim().slice(0, 120);
     // Knitwear is what the tab was built for, and the form's default; a URL's ?kind=any is explicit.
     const kind = data.kind ?? "knitwear";
+    // A described search runs in the background, started by the form's POST; this only reads it.
+    const ask = (data.ask ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+    const asked = ask ? readAsk(ask) : null;
     // Nothing is fetched until there is a query: opening the tab costs Vinted nothing.
-    const result = q
+    const result = q && !ask
       ? await searchVinted({
           q,
           size: data.size,
@@ -64,7 +80,9 @@ export const getVintedPage = createServerFn({ method: "GET" })
         cond: data.cond ?? "",
         kind,
         depth,
+        ask,
       },
       result,
+      asked,
     };
   });

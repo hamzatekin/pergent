@@ -20,8 +20,8 @@ const CACHE_MS = 15 * 60_000;
 
 // The men's catalogue's size ids (catalog[]=5), read off Vinted's own size filter.
 export const SIZE_IDS: Record<string, number> = { XS: 206, S: 207, M: 208, L: 209, XL: 210, XXL: 211, XXXL: 212 };
-// The condition filter's ids: new covers both kinds of new.
-const CONDITION_IDS: Record<string, number[]> = { new: [6, 1], very_good: [2], good: [3], satisfactory: [4] };
+// The condition filter's ids: new covers both kinds of new, and near_new is new or very good.
+const CONDITION_IDS: Record<string, number[]> = { new: [6, 1], near_new: [6, 1, 2], very_good: [2], good: [3], satisfactory: [4] };
 
 // What kind of garment the title is, since Vinted has no such filter: the page's Type select. Knitwear is
 // what this was built for; the others keep the tab useful for a shirt or a coat. The page's copy of these
@@ -158,17 +158,20 @@ function decode(s: string): string {
 
 type Card = { id: string; url: string; title: string; image: string | null; favs: number };
 
-// Every card on a catalogue page, in order.
+// Every card on a catalogue page, in order. The listing's summary string sits in more than one place and
+// Vinted moves it: it was the anchor's title, and since December 2026 it is a title on a div inside the
+// anchor and the image's alt. So it is the first title or alt in the card that reads like one.
 function cards(html: string): Card[] {
   const out: Card[] = [];
   for (const block of html.split('data-testid="grid-item"').slice(1)) {
-    const a = /<a href="(\/items\/[^"]+)"[^>]*?title="([^"]+)"/.exec(block);
-    if (!a) continue;
-    const id = /\/items\/(\d+)/.exec(a[1])?.[1];
-    if (!id) continue;
+    const href = /<a href="(\/items\/[^"]+)"/.exec(block)?.[1];
+    const id = href && /\/items\/(\d+)/.exec(href)?.[1];
+    if (!href || !id) continue;
+    const title = [...block.matchAll(/\b(?:title|alt)="([^"]+)"/g)].map((m) => decode(m[1])).find((t) => TITLE.test(t));
+    if (!title) continue;
     const img = /<img src="(https:\/\/images\d*\.vinted\.net\/[^"]+)"/.exec(block)?.[1] ?? null;
     const favs = Number(/favourited by (\d+) users/.exec(block)?.[1] ?? 0);
-    out.push({ id, url: BASE + a[1].split("?")[0], title: decode(a[2]), image: img, favs });
+    out.push({ id, url: BASE + href.split("?")[0], title, image: img, favs });
   }
   return out;
 }
@@ -212,7 +215,7 @@ function listing(card: Card): VintedItem | null {
 // The listing's own page: description (JSON-LD), colour, seller name and feedback, reserved, and any
 // measurements the description gives. A failure here leaves the card as it was rather than failing the
 // search: the card's price and condition are still true.
-async function detail(item: VintedItem): Promise<VintedItem> {
+export async function detail(item: VintedItem): Promise<VintedItem> {
   const html = await get(item.url);
   const ld = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1];
   if (ld) {
@@ -335,8 +338,9 @@ function relevance(item: VintedItem, q: string): number {
 // Score one listing for value: condition, material, damage, seller, size and how well it matches the
 // query, over price. Cheap beats dear only when it is as good: the price is damped (^0.55) so a £5 jumper
 // with a hole cannot outrank a £25 one without. The reasons and flags are what the row shows, so the
-// number is never a black box.
-function judge(item: VintedItem, size: string | null, q: string): void {
+// number is never a black box. `fit` stands in for the query match when the model has rated how well the
+// listing fits what the reader asked for (src/vinted-ask.ts).
+export function judge(item: VintedItem, size: string | null, q: string, fit?: number): void {
   const text = `${item.title} ${item.description}`;
   const [matFactor, material] = materialOf(text);
   const defects = defectsOf(item.description || item.title);
@@ -344,7 +348,7 @@ function judge(item: VintedItem, size: string | null, q: string): void {
   const cond = CONDITION_SCORE[item.condition] ?? 0.75;
   const seller = sellerFactor(item.feedback, item.reputation);
   const sizeFit = size && !item.size.toUpperCase().startsWith(size) ? 0.9 : lab ? 0.92 : 1;
-  const quality = cond * matFactor * (defects.length ? 0.5 : 1) * seller * sizeFit * relevance(item, q);
+  const quality = cond * matFactor * (defects.length ? 0.5 : 1) * seller * sizeFit * (fit ?? relevance(item, q));
   const value = quality / (item.price + 8) ** 0.55;
 
   item.material = material;
@@ -378,7 +382,7 @@ function judge(item: VintedItem, size: string | null, q: string): void {
 }
 
 // The median of the prices seen, for the "£X under the median" line on each row.
-function medianPrice(items: VintedItem[]): number {
+export function medianPrice(items: VintedItem[]): number {
   const prices = items.map((i) => i.price).sort((a, b) => a - b);
   return prices.length ? prices[Math.floor(prices.length / 2)] : 0;
 }
