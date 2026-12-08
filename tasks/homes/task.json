@@ -18,7 +18,7 @@
   "match": { "rent": 850, "rentWithBills": 1000, "minBeds": 1, "maxBeds": 3, "epc": "C" },
   "notify": { "maxMessages": 10, "link": "https://pergent.hamzatekin.dev/homes", "photosHours": 3 },
   "score": {
-    "beds": { "two": 2, "oneWithLounge": 2, "one": 1.5 },
+    "beds": { "two": 2, "oneWithLounge": 2, "one": 2 },
     "epc": { "zero": 55, "full": 92, "points": 2 },
     "commute": { "Work": [[25, 1.5], [32, 1], [40, 0.5]], "Centre": [[15, 1], [25, 0.5]] },
     "crime": { "very low": 1.5, "low": 1, "average": 0.5 },

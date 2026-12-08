@@ -30,7 +30,7 @@ export type ScoreConfig = {
 };
 
 const DEFAULTS: ScoreConfig = {
-  beds: { two: 2, oneWithLounge: 2, one: 1.5 },
+  beds: { two: 2, oneWithLounge: 2, one: 2 },
   epc: { zero: 55, full: 92, points: 2 },
   commute: {},
   crime: { "very low": 1.5, low: 1, average: 0.5 },
