@@ -24,6 +24,10 @@
     "crime": { "very low": 1.5, "low": 1, "average": 0.5 },
     "heating": { "gas": 1, "heat pump": 1, "communal": 0.5, "not said": 0.5 },
     "extras": { "two": 0.5, "four": 1 },
+    "areas": [
+      { "name": "near Harvey Hadden", "points": 2, "near": { "lat": 52.96698, "lng": -1.21906, "metres": 1000 }, "noMax": ["Centre"] },
+      { "name": "north of Wollaton Park", "points": 2, "boxes": [[52.95, -1.2252, 52.96, -1.196], [52.9469, -1.245, 52.96, -1.2252]], "noMax": ["Centre"] }
+    ],
     "veryHighCrime": 4,
     "redFlag": -1,
     "good": 6

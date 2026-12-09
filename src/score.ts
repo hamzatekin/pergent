@@ -1,6 +1,6 @@
 // A homes listing's score out of 10, counted by code from task.json's "score" points: its space, EPC,
 // commute, crime and heating, plus extras (a supermarket near, a direct trip to the first commute place,
-// a quiet street, parking, a garden, furnished). The facts are what was collected (commute, crime, the
+// a quiet street, parking, a garden, furnished), and the points of an area the reader likes. The facts are what was collected (commute, crime, the
 // agent's ticks, src/shops.ts) and what the read took from the text (EPC, lounge, heating, garden,
 // parking, street, red flags), so the same facts always give the same score and each point can be shown.
 // A studio or a dealbreaking red flag (shared, students only, a short let) caps it at 1, very high crime
@@ -11,6 +11,11 @@ import type { HomeRow } from "./db.ts";
 import { epcNumberOf, heatingOf } from "./epc.ts";
 import type { TaskConfig } from "./runner.ts";
 import { nearestShop, shopText, type Shop } from "./shops.ts";
+
+/** A part of town the reader likes: within `near.metres` of a point, or inside one of `boxes`
+ * ([south, west, north, east] in degrees). A listing in one gets its `points`, the most when in several,
+ * and the limits of the commute places in `noMax` do not count against its being a match. */
+export type Area = { name: string; points: number; near?: { lat: number; lng: number; metres: number }; boxes?: [number, number, number, number][]; noMax?: string[] };
 
 export type ScoreConfig = {
   beds: { two: number; oneWithLounge: number; one: number };
@@ -23,6 +28,7 @@ export type ScoreConfig = {
   heating: Record<string, number>;
   /** Points for two extras or more, and for four or more. */
   extras: { two: number; four: number };
+  areas: Area[];
   veryHighCrime: number;
   redFlag: number;
   /** A good score: the page's chip, and what a match needs for a message. */
@@ -36,6 +42,7 @@ const DEFAULTS: ScoreConfig = {
   crime: { "very low": 1.5, low: 1, average: 0.5 },
   heating: { gas: 1, "heat pump": 1, communal: 0.5, "not said": 0.5 },
   extras: { two: 0.5, four: 1 },
+  areas: [],
   veryHighCrime: 4,
   redFlag: -1,
   good: 6,
@@ -57,6 +64,16 @@ export const redFlagsOf = (flags: string[], depositOver: boolean) => flags.filte
 // The agent's parking ticks that mean a space of the home's own (not on the street or by permit).
 const PARKING = /^(yes|off street|private|driveway|allocated|garage|gated|undercroft|underground|rear|communal)/i;
 const HEATING: Record<string, string> = { gas: "gas heating", electric: "electric heating", communal: "communal heating", "not said": "heating not said" };
+
+// The area a point is in, the one with the most points when the areas overlap.
+export function areaOf(lat: number | null, lng: number | null, areas: Area[]): Area | null {
+  if (lat === null || lng === null) return null;
+  const cos = Math.cos((lat * Math.PI) / 180);
+  const inside = (a: Area) =>
+    (!!a.near && Math.hypot((a.near.lat - lat) * 111_320, (a.near.lng - lng) * 111_320 * cos) <= a.near.metres) ||
+    (a.boxes ?? []).some(([south, west, north, east]) => lat >= south && lat <= north && lng >= west && lng <= east);
+  return areas.filter(inside).sort((a, b) => b.points - a.points)[0] ?? null;
+}
 
 export type Score = { score: number; parts: { label: string; points: number }[]; cap: string | null };
 
@@ -84,6 +101,8 @@ export function scoreOf(h: HomeRow, s: ScoreConfig, near: { shops: Shop[]; metre
     add(`${place} ${t.min ?? "over 90"} min`, step?.[1] ?? 0);
   }
   add(h.crime ? `crime ${h.crime.level}` : "crime not known", (h.crime && s.crime[h.crime.level]) || 0);
+  const area = areaOf(h.lat, h.lng, s.areas);
+  if (area) add(area.name, area.points);
   const { heating, fromPhotos } = heatingOf(h);
   add(`${HEATING[heating] ?? heating}${fromPhotos ? " (from the photos)" : ""}`, s.heating[heating] ?? 0);
   const extras: string[] = [];

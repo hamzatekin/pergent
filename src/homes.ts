@@ -12,7 +12,7 @@ import { crimeHomes, crimeText } from "./crime.ts";
 import { allIn, allInText, certHomes, certText, costsOf, estimatesOf, type Costs, type Estimates } from "./epc.ts";
 import { epcCerts, getState, listHomes, markNotified, saveHomeReads, setState, unreadHomes, type Commute, type HomeRead, type HomeRow, type PhotoCheck, type UnreadHome } from "./db.ts";
 import type { Part, TaskConfig } from "./runner.ts";
-import { scoreConfig, scoreLabel, scoreOf, scoreParts, type ScoreConfig } from "./score.ts";
+import { areaOf, scoreConfig, scoreLabel, scoreOf, scoreParts, type Area, type ScoreConfig } from "./score.ts";
 import { fetchShops, nearestShop, shopsOf, shopText, type Shop } from "./shops.ts";
 import { escapeHtml, sendTelegram, telegramOn } from "./telegram.ts";
 
@@ -32,22 +32,25 @@ export function bandOf(score: number): string {
 }
 
 // What the reader is after, from task.json's "match": the rent (higher when every bill is included),
-// the bedrooms and the worst EPC band; the commute limits are the `max` of task.json's commute places.
-export type Match = { rent: number; rentWithBills: number; minBeds: number; maxBeds: number; epc: string };
+// the bedrooms and the worst EPC band; the commute limits are the `max` of task.json's commute places,
+// less those an area the reader likes (the score's `areas`) lifts with `noMax`.
+export type Match = { rent: number; rentWithBills: number; minBeds: number; maxBeds: number; epc: string; areas: Area[] };
 
 export function matchOf(config: TaskConfig | undefined): Match {
-  const m: Match = { rent: 850, rentWithBills: 1000, minBeds: 1, maxBeds: 3, epc: "C", ...((config?.match ?? {}) as Partial<Match>) };
+  const m: Match = { rent: 850, rentWithBills: 1000, minBeds: 1, maxBeds: 3, epc: "C", ...((config?.match ?? {}) as Partial<Match>), areas: scoreConfig(config).areas };
   if (!(BANDS as readonly string[]).includes(m.epc)) m.epc = "C";
   return m;
 }
 
 // Within the rent (the higher one when every bill is included), the bedrooms, the EPC band, and every
-// commute limit the listing has been timed to (one not timed yet does not count against it).
+// commute limit the listing has been timed to (one not timed yet does not count against it, nor one
+// its area lifts).
 export function matches(h: HomeRow, m: Match, places: Place[]): boolean {
   const rent = h.read?.bills === "all" ? m.rentWithBills : m.rent;
   const beds = h.beds ?? 0;
   const band = h.read?.epcBand;
-  const near = places.every((p) => p.max === undefined || !h.commute[p.name] || (h.commute[p.name].min ?? Infinity) <= p.max);
+  const lifted = areaOf(h.lat, h.lng, m.areas)?.noMax ?? [];
+  const near = places.every((p) => p.max === undefined || lifted.includes(p.name) || !h.commute[p.name] || (h.commute[p.name].min ?? Infinity) <= p.max);
   return h.pricePcm <= rent && beds >= m.minBeds && beds <= m.maxBeds && !!band && band <= m.epc && near;
 }
 

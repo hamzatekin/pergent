@@ -326,7 +326,10 @@ export const getHomesPage = createServerFn({ method: "GET" })
       search: data,
       match: m,
       good: scores.good,
-      limits: places.filter((p) => p.max !== undefined).map((p) => `${p.max} minutes to ${p.name}`),
+      limits: places.filter((p) => p.max !== undefined).map((p) => {
+        const lifted = m.areas.filter((a) => a.noMax?.includes(p.name)).map((a) => a.name);
+        return `${p.max} minutes to ${p.name}${lifted.length ? ` (any ${lifted.join(" or ")})` : ""}`;
+      }),
       up: visible.length,
       matching: visible.filter((h) => matches(h, m, places)).length,
       hidden: hidden.size,
