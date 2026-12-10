@@ -3,16 +3,17 @@
 // one at a time with a gap between them, results are kept for 15 minutes, and a 403 or 429 stops the search
 // instead of retrying. Nothing here logs in or works around a block: if Vinted says no, the page says so.
 //
-// The catalogue page carries every listing as a card in its HTML (no API key, no session): the anchor's
-// title attribute is "Title, Brand: …, Condition: …, Size: …, price £, price with buyer protection £",
+// The catalogue page carries every listing as a card in its HTML (no API key, no session): a card's
+// summary (the image's alt) is "Title, brand: …, condition: …, size: …, price £, price with buyer protection £",
 // the image is the card's img, and the favourites count is the button's aria-label. A listing's own page
 // carries its description as JSON-LD and the seller's feedback in the page's payload, which is what the
 // deeper check reads for the top few.
 
 const BASE = "https://www.vinted.co.uk";
-// A real browser's string; Vinted serves the catalogue to it without a session. Not rotated: one client.
-const UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+// Our own name, not a browser's. Vinted sits behind Cloudflare, and from 2026-12-10 it answered a client
+// calling itself Chrome 131 with a browser check (403, cf-mitigated: challenge) on every page, from the
+// server and a laptop alike, while this name got the full catalogue. Not rotated: one client.
+const UA = "pergent/1.0 (personal search)";
 // The gap between requests, and how long a search is kept. Vinted's catalogue is one request a page; the
 // deep check adds one a listing. At these numbers a fresh search is 2 to 14 requests, a repeat none.
 const GAP_MS = 900;
@@ -176,9 +177,10 @@ function cards(html: string): Card[] {
   return out;
 }
 
-// The card's title attribute: "Charles Tyrwhitt Quarter Zip, Brand: Charles Tyrwhitt, Condition: Very
-// good, Size: M, 25.00 £, 26.95 £". A listing with no brand leaves that part out.
-const TITLE = /^(.*?), (?:Brand: (.*?), )?Condition: (.*?), Size: (.*?), ([\d.,]+) £, ([\d.,]+) £$/;
+// The card's summary: "Charles Tyrwhitt Quarter Zip, brand: Charles Tyrwhitt, condition: Very good,
+// size: M, 25.00 £, 26.95 £". A listing with no brand leaves that part out. The labels were capitalised
+// ("Brand:") until Vinted lowercased them in December 2026, so their case is ignored.
+const TITLE = /^(.*?), (?:brand: (.*?), )?condition: (.*?), size: (.*?), ([\d.,]+) £, ([\d.,]+) £$/i;
 
 function listing(card: Card): VintedItem | null {
   const m = TITLE.exec(card.title);
