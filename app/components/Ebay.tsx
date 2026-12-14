@@ -9,6 +9,15 @@ import { Shell } from "./Shell.tsx";
 const TOP = 5;
 const AUCTIONS = 3;
 const money = (n: number) => (Number.isInteger(n) ? `£${n}` : `£${n.toFixed(2)}`);
+// eBay's delivery estimate to NG1 in London days, the same on the server and in the browser: "Arrives 16–18 Dec".
+const dayOf = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
+// With the price of that postage when it is not the cheapest, which is the one the total counts.
+function arrival(a: { from: string; to: string; cost: number | null }, postage: number | null): string {
+  const [from, to] = [dayOf.format(new Date(a.from)), dayOf.format(new Date(a.to))];
+  const [fd, fm] = from.split(" ");
+  const when = from === to ? to : fm === to.split(" ")[1] ? `${fd}–${to}` : `${from} – ${to}`;
+  return `Arrives ${when}${a.cost !== null && postage !== null && a.cost > postage ? ` with ${money(a.cost)} postage` : ""}`;
+}
 const FIT_LABEL: Record<number, string> = { 5: "Exactly it", 4: "Good fit", 3: "Would do" };
 const STEPS: EbayAsk["step"][] = ["planning", "searching", "judging", "opening", "checking"];
 
@@ -81,8 +90,9 @@ export function EbayBoard({ data }: { data: EbayPage }) {
     <Shell nav={data.nav} active="ebay" header={header}>
       <p className="note feed-note">
         eBay UK from UK sellers, Buy It Now and auctions ending within a day, through eBay's own API. The model turns your
-        words into a few searches, keeps what fits, and reads the pages of the best ten; code ranks them on price with
-        postage, condition, the seller's feedback, returns and the product's rating. An answer is kept for 15 minutes.
+        words into a few searches, keeps what fits, and reads the pages and photos of the best ten; code ranks them on
+        price with postage, condition, the seller's feedback, returns, the product's rating and how soon it arrives.
+        Listings you can collect within 25 miles of Nottingham are searched too. An answer is kept for 15 minutes.
       </p>
 
       {data.configured ? (
@@ -103,7 +113,7 @@ export function EbayBoard({ data }: { data: EbayPage }) {
             />
           </label>
           <div className="vinted-ask-foot">
-            <span className="note">About a minute: up to four model calls and 29 requests to eBay.</span>
+            <span className="note">One to two minutes: a few dozen requests to eBay and a look at the photos of the best.</span>
             <button className="btn primary" type="submit" disabled={busy || running}>
               {running ? "Working…" : busy ? "Starting…" : "Find it"}
             </button>
@@ -165,7 +175,7 @@ function AskView({ asked: a }: { asked: EbayAsk }) {
         <>
           <p className="note feed-note">
             {a.seen} listings from {plan?.queries.length ?? 0} searches; the model read {a.read === a.seen ? "them all" : `the first ${a.read}`} and
-            kept {a.picked}, then read the pages of {a.opened} and dropped {a.dropped} · {a.took}s · ${a.costUsd.toFixed(3)}.
+            kept {a.picked}, then read the pages and {a.looked} photos of {a.opened} and dropped {a.dropped} · {a.took}s · ${a.costUsd.toFixed(3)}.
             Prices include postage to Nottingham where the seller gives it{a.asOf ? `, as eBay showed them at ${a.asOf}` : ""}.
           </p>
           {top.length > 0 ? (
@@ -252,7 +262,8 @@ function EbayLine({ item: i, rank }: { item: EbayPick; rank?: number }) {
             <span>{i.condition}</span>
             <span>{i.auction ? "Auction" : i.bestOffer ? "Buy It Now or offer" : "Buy It Now"}</span>
             <span>{sellerLine(i.seller)}</span>
-            {i.where && <span>{i.where}</span>}
+            {i.where && <span>{i.miles !== null ? `${i.where}, ${i.miles} mi` : i.where}</span>}
+            {i.arrives && <span>{arrival(i.arrives, i.postage)}</span>}
             {i.sold ? <span>{i.sold.toLocaleString("en-GB")} sold</span> : null}
           </span>
           <span className="vinted-fit">
@@ -260,13 +271,14 @@ function EbayLine({ item: i, rank }: { item: EbayPick; rank?: number }) {
             {i.why && ` ${i.why}`}
           </span>
           {i.note && <span className="ebay-note">From the listing: {i.note}</span>}
+          {i.photos && <span className="ebay-note">Photos: {i.photos}</span>}
           {i.reasons.length > 0 && <span className="vinted-why">{i.reasons.join(" · ")}</span>}
           {i.flags.length > 0 && <span className="vinted-flags">{i.flags.join(" · ")}</span>}
         </span>
         <span className="vinted-side">
           <span className="vinted-price">{money(i.price + (i.postage ?? 0))}</span>
           <span className="vinted-incl">
-            {i.postage === null ? "no postage given" : i.postage === 0 ? "free postage" : `${money(i.price)} + ${money(i.postage)} postage`}
+            {i.postage === null ? (i.collect ? "collection only" : "no postage given") : i.postage === 0 ? "free postage" : `${money(i.price)} + ${money(i.postage)} postage`}
           </span>
           {i.was && <span className="vinted-incl ebay-was">was {money(i.was)}</span>}
           {i.auction ? (

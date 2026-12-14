@@ -1,20 +1,22 @@
 // The eBay ask (the /ebay page): the reader says what they want in their own words, and this turns it into
 // the five best buys. The model does what code cannot: it turns the words into a search plan (a few eBay
 // queries, a budget, new or used), reads every listing the searches found and rates how well each fits,
-// and at the end reads the details of the best ten (specifics, the seller's note, the description) to
-// catch the wrong model, a missing part or a fault the title hid. Code does the rest: the searches (Buy It
-// Now, and auctions ending within a day, from UK sellers), opening the best ten Buy It Now and the best
-// three auctions with getItem (and any that move up into the first five after that), and the value score,
-// which weighs the fit, the condition, the seller's feedback, the returns and the product's rating against
-// the price with postage. Auctions are a list of their own (the reader's call): a current bid is not what
-// the item will sell for, so it is never set against a Buy It Now price. Three or four Haiku calls; an ask
-// runs in the background and the page polls it.
+// and at the end reads the details and photos of the best ten (specifics, the seller's note, the
+// description) to catch the wrong model, a missing part or a fault the title hid. Code does the rest: the
+// searches (Buy It Now and auctions ending within a day from UK sellers, and Buy It Now to collect near
+// Nottingham), how far each seller is, opening the best ten Buy It Now and the best three auctions with
+// getItem (and any that move up into the first five after that), and the value score, which weighs the
+// fit, the condition, the seller's feedback, the returns, the product's rating, a slow delivery and stock
+// photos on a used item against the price with postage. Auctions are a list of their own (the reader's
+// call): a current bid is not what the item will sell for, so it is never set against a Buy It Now price.
+// A plan, a read and one or two checks a round (up to six), two at a time; an ask runs in the background and
+// the page polls it.
 // An ask starts only from the page's form, a POST (app/routes/admin/ebay.ts): opening /ebay?ask= reads it,
 // so a link or an image pointing there cannot spend the reader's model usage. Built after the Vinted ask
 // (src/vinted-ask.ts), whose queue this copies rather than shares, so neither waits on the other.
 
-import { askClaude } from "./claude.ts";
-import { detail, type EbayItem, EbayRefused, judge, medianTotal, searchEbay } from "./ebay.ts";
+import { askClaude, type Block } from "./claude.ts";
+import { detail, type EbayItem, EbayRefused, judge, medianTotal, photoOf, placeAll, searchEbay, totalOf } from "./ebay.ts";
 
 const MODEL = "claude-haiku-5-5";
 // The listings the model reads (a line each, about 40 tokens), the picks it may give, how many of the best
@@ -65,6 +67,8 @@ export type EbayAsk = {
   opened: number;
   /** Opened listings the model's check dropped as not what was asked for. */
   dropped: number;
+  /** Photos the model looked at in its check. */
+  looked: number;
   costUsd: number;
   took: number;
   /** When eBay gave the oldest of the searches (a search is reused for 15 minutes), as HH:MM in London:
@@ -151,8 +155,13 @@ const CHECK_SCHEMA = {
             type: "string",
             description: "At most 15 words: the one thing to know before buying (a fault, what is missing, the exact model or size, how it was used), or what makes it a 1 or 2.",
           },
+          photos: {
+            type: "string",
+            description: "At most 15 words on what its photos show of its state (scratches, a crack, worn pads, what is in the box), or that it has none.",
+          },
+          stock: { type: "boolean", description: "Its photos are only stock or catalogue pictures, none of the item itself." },
         },
-        required: ["ref", "fit", "note"],
+        required: ["ref", "fit", "note", "photos", "stock"],
         additionalProperties: false,
       },
     },
@@ -251,41 +260,77 @@ At most ${MAX_PICKS} picks, best first, each with why: at most 12 words.`;
   return { picks, costUsd };
 }
 
-async function checkAll(ask: string, plan: EbayPlan, opened: { item: EbayPick; facts: string }[]): Promise<{ checks: Map<number, { fit: number; note: string }>; costUsd: number }> {
-  const blocks = opened.map(
-    ({ item, facts }, n) => `<listing ref="r${n + 1}">
-${line(`r${n + 1}`, item)}
-${facts || "No details given."}
-</listing>`,
-  );
-  const prompt = `${request(ask)}
+// What the check is given of a listing it opens: the page as text and the photos' addresses.
+type Opened = { item: EbayPick; facts: string; photos: string[] };
+// Photos the check looks at: up to PHOTOS a listing, and at most MAX_IMAGES in one call (the API takes 100).
+const PHOTOS = 8;
+const MAX_IMAGES = 90;
+const CHECK_SIZE = 7;
+
+async function checkAll(
+  ask: string,
+  plan: EbayPlan,
+  opened: Opened[],
+): Promise<{ checks: Map<number, { fit: number; note: string; photos: string; stock: boolean }>; costUsd: number; looked: number }> {
+  // The photos, twelve downloads at a time; one that fails is left out.
+  const each = Math.max(1, Math.min(PHOTOS, Math.floor(MAX_IMAGES / opened.length)));
+  const wanted = opened.flatMap((o, n) => o.photos.slice(0, each).map((url) => ({ n, url })));
+  const got: { n: number; img: { media_type: string; data: string } | null }[] = [];
+  for (let k = 0; k < wanted.length; k += 12) {
+    got.push(...(await Promise.all(wanted.slice(k, k + 12).map(async (w) => ({ n: w.n, img: await photoOf(w.url) })))));
+  }
+  const parts: Block[] = [
+    {
+      type: "text",
+      text: `${request(ask)}
 
 What makes a good buy, as the search plan read it: ${plan.want}
 
-These listings looked like the best buys from their titles. Here is what each one's page says: the item's specifics, the seller's note on the condition and the start of the description.
-${blocks.join("\n\n")}
-
-For every listing, rate its fit again with the details read: 5 exactly what they asked for, 4 a good fit, 3 would do, 2 or 1 not what they asked for after all (the wrong model or size, a part missing that they need, a fault, not working, or something the request rules out). A feature they asked for is missing only when the page says so or the model is one you know for certain lacks it; the first read picked these for having it. Something it must come with is what the item is normally sold with: a device whose charger is a cable has its charger when the cable is there. Then a note of at most 15 words: the one thing to know before buying it, or what makes it a 1 or 2. The page shows each note on its own, so never name another listing or its ref.
+These listings looked like the best buys from their titles. Here is what each one's page says (the item's specifics, the seller's note on the condition and the start of the description), followed by its photos.`,
+    },
+  ];
+  let looked = 0;
+  for (const [n, { item, facts }] of opened.entries()) {
+    const imgs = got.filter((g) => g.n === n && g.img).map((g) => g.img!);
+    looked += imgs.length;
+    parts.push({
+      type: "text",
+      text: `<listing ref="r${n + 1}">
+${line(`r${n + 1}`, item)}
+${facts || "No details given."}
+</listing>
+${imgs.length ? `Its ${imgs.length} photo${imgs.length === 1 ? "" : "s"}:` : opened[n].photos.length ? "Its photos would not load, so judge it from the page." : "It has no photos."}`,
+    });
+    for (const img of imgs) parts.push({ type: "image", source: { type: "base64", ...img } });
+  }
+  const prompt = `For every listing, rate its fit again with its page and its photos: 5 exactly what they asked for, 4 a good fit, 3 would do, 2 or 1 not what they asked for after all (the wrong model or size, a part missing that they need, a fault, not working, or something the request rules out). The photos count as much as the page: damage, a fault, or another item than the title says makes it a 1 or 2 as the page would. Wear a used item is expected to have (scuffs, light scratches, worn pads) keeps its fit and goes in the photos line. A feature they asked for is missing only when the page or the photos say so or the model is one you know for certain lacks it; the first read picked these for having it. Something it must come with is what the item is normally sold with: a device whose charger is a cable has its charger when the cable is there.
+Then a note of at most 15 words: the one thing to know before buying it, or what makes it a 1 or 2. Then a line on what its photos show of its state, and whether they are only stock or catalogue pictures. The page shows each note on its own, so never name another listing or its ref.
 Do not weigh the price, the postage or the seller: those are weighed afterwards.`;
-  const { output, costUsd } = await askClaude<{ checks: { ref: string; fit: number; note: string }[] }>({
+  const { output, costUsd } = await askClaude<{ checks: { ref: string; fit: number; note: string; photos: string; stock: boolean }[] }>({
     model: MODEL,
     effort: "medium",
     system: SYSTEM,
+    parts,
     prompt,
     schema: CHECK_SCHEMA,
-    timeoutMs: 120_000,
+    timeoutMs: 180_000,
   });
-  const checks = new Map<number, { fit: number; note: string }>();
+  const checks = new Map<number, { fit: number; note: string; photos: string; stock: boolean }>();
   for (const c of output.checks ?? []) {
     const n = refOf(c.ref);
     if (!(n >= 0 && n < opened.length) || checks.has(n) || !(c.fit >= 1 && c.fit <= 5)) continue;
-    checks.set(n, { fit: c.fit, note: String(c.note ?? "").trim().slice(0, 140) });
+    checks.set(n, {
+      fit: c.fit,
+      note: String(c.note ?? "").trim().slice(0, 140),
+      photos: String(c.photos ?? "").trim().slice(0, 140),
+      stock: c.stock === true,
+    });
   }
-  return { checks, costUsd };
+  return { checks, costUsd, looked };
 }
 
 // Auctions in their own order: the best fit, then the lowest current bid with postage.
-const byBid = (a: EbayPick, b: EbayPick) => b.fit - a.fit || a.price + (a.postage ?? 0) - (b.price + (b.postage ?? 0));
+const byBid = (a: EbayPick, b: EbayPick) => b.fit - a.fit || totalOf(a) - totalOf(b);
 
 async function run(state: Job): Promise<void> {
   if (state.cancelled) return;
@@ -296,22 +341,24 @@ async function run(state: Job): Promise<void> {
   state.plan = plan;
   state.costUsd += costUsd;
 
-  // Every query twice, Buy It Now and auctions ending within a day. A listing found by two searches is kept
-  // once. A search that fails (a timeout, a 500) leaves the others to run; one eBay refuses (the keys, the
-  // day's calls) ends the searching and the opening, and what came before is ranked.
+  // Every query three times: Buy It Now and auctions ending within a day from UK sellers, and Buy It Now to
+  // collect near Nottingham. A listing found by two searches is kept once. A search that fails (a timeout,
+  // a 500) leaves the others to run; one eBay refuses (the keys, the day's calls) ends the searching and the
+  // opening, and what came before is ranked.
   state.step = "searching";
   const lists: EbayItem[][] = [];
   const notes: string[] = [];
   let refused = false;
   let oldest = Number.POSITIVE_INFINITY;
   search: for (const [n, q] of plan.queries.entries()) {
-    for (const auctions of [false, true]) {
-      state.progress = `Searching eBay for "${q}"${auctions ? ", auctions ending today" : ""} (${n + 1} of ${plan.queries.length})`;
-      const r = await searchEbay({ q, max: plan.max, cond: plan.cond, auctions, force: state.force });
+    for (const kind of ["buy", "auctions", "collect"] as const) {
+      const what = { buy: "", auctions: ", auctions ending today", collect: ", to collect near Nottingham" }[kind];
+      state.progress = `Searching eBay for "${q}"${what} (${n + 1} of ${plan.queries.length})`;
+      const r = await searchEbay({ q, max: plan.max, cond: plan.cond, auctions: kind === "auctions", pickup: kind === "collect", force: state.force });
       lists.push(r.items);
       if (!r.error) oldest = Math.min(oldest, r.at);
-      if (r.warning) notes.push(`eBay left part of the search for "${q}" out: ${r.warning}`);
-      if (r.error) notes.push(`The search for "${q}"${auctions ? " (auctions)" : ""} ${r.refused ? "was refused" : "failed"}: ${r.error}`);
+      if (r.warning) notes.push(`eBay left part of the search for "${q}"${what} out: ${r.warning}`);
+      if (r.error) notes.push(`The search for "${q}"${what} ${r.refused ? "was refused" : "failed"}: ${r.error}`);
       if (r.refused) {
         refused = true;
         break search;
@@ -322,18 +369,26 @@ async function run(state: Job): Promise<void> {
   state.asOf = Number.isFinite(oldest) ? clock.format(oldest) : null;
   // In turns, each search's listings in its own order, so a cut at MAX_LISTINGS takes from every search.
   const merged: EbayItem[] = [];
-  const seen = new Set<string>();
+  const byId = new Map<string, EbayItem>();
+  const twins = new Set<string>();
   for (let n = 0; lists.some((l) => n < l.length); n++) {
     for (const l of lists) {
       const item = l[n];
-      if (!item || seen.has(item.id)) continue;
+      if (!item) continue;
+      const kept = byId.get(item.id);
+      if (kept) {
+        // Found again by the collection search: it can be collected, and eBay said how far.
+        if (item.collect && !kept.collect) Object.assign(kept, { collect: true, miles: item.miles });
+        continue;
+      }
       // A seller listing the same thing several times shows once: the same title, seller and price.
       const twin = `${item.title.toLowerCase()}|${item.seller.name}|${item.price}`;
-      if (seen.has(twin)) continue;
-      seen.add(item.id);
-      seen.add(twin);
+      if (twins.has(twin)) continue;
+      twins.add(twin);
       // A copy: the searches' listings sit in their 15-minute cache, and these are opened and scored.
-      merged.push({ ...item, seller: { ...item.seller }, reasons: [], flags: [] });
+      const copy = { ...item, seller: { ...item.seller }, reasons: [], flags: [] };
+      byId.set(item.id, copy);
+      merged.push(copy);
     }
   }
   state.seen = merged.length;
@@ -352,6 +407,8 @@ async function run(state: Job): Promise<void> {
   let items: EbayPick[] = [...judged.picks].map(([n, p]) => ({ ...candidates[n], fit: p.fit, why: p.why, note: null }));
   if (!items.length) throw new Error("None of the listings fit what you asked for. Try saying it another way.");
   state.picked = items.length;
+  state.progress = "Working out how far the sellers are";
+  await placeAll(items);
 
   // The best few of each list opened, four at a time, for their returns, rating and details; then the model
   // reads the details and rates each again, and one it rates under 3 is dropped. One that will not open keeps
@@ -365,7 +422,7 @@ async function run(state: Job): Promise<void> {
     const top = Math.max(...fixed.map((i) => i.score), 0);
     for (const item of fixed) {
       item.score = top ? Math.round((item.score / top) * 100) : 0;
-      const total = item.price + (item.postage ?? 0);
+      const total = totalOf(item);
       if (median && total < median * 0.8) item.reasons.push(`${money(Math.round(median - total))} under the middle price`);
     }
     // Buy It Now by value alone; auctions by fit, then the lowest bid with postage.
@@ -379,13 +436,13 @@ async function run(state: Job): Promise<void> {
     state.progress = round
       ? `Opening ${next.length} more that moved up into the best`
       : `Opening the best ${next.length} listings for returns, ratings and details`;
-    const opened: { item: EbayPick; facts: string }[] = [];
+    const opened: Opened[] = [];
     for (let n = 0; n < next.length && !refused; n += 4) {
       await Promise.all(
         next.slice(n, n + 4).map(async (item) => {
           tried.add(item);
           try {
-            opened.push({ item, facts: await detail(item) });
+            opened.push({ item, ...(await detail(item)) });
           } catch (e) {
             if (e instanceof EbayRefused && !refused) {
               refused = true;
@@ -398,22 +455,39 @@ async function run(state: Job): Promise<void> {
     state.opened += opened.length;
     if (opened.length) {
       state.step = "checking";
-      state.progress = `Reading the details of ${round ? `${opened.length} more` : `the ${opened.length} best`} against what you asked for`;
-      const checked = await checkAll(state.ask, plan, opened);
-      state.costUsd += checked.costUsd;
+      state.progress = `Reading the pages and photos of ${round ? `${opened.length} more` : `the ${opened.length} best`} against what you asked for`;
+      // In calls of up to CHECK_SIZE listings side by side: one call with every photo made a round slow.
+      const groups: Opened[][] = [];
+      for (let n = 0; n < opened.length; n += CHECK_SIZE) groups.push(opened.slice(n, n + CHECK_SIZE));
+      // A call that fails (a timeout, an overloaded API) leaves its listings unchecked, as one that will not
+      // open is, rather than losing the ask; all are waited for, so no claude outlives the ask.
+      const settled = await Promise.allSettled(groups.map((g) => checkAll(state.ask, plan, g)));
       const drop = new Set<EbayPick>();
-      for (const [n, c] of checked.checks) {
-        const { item } = opened[n];
-        if (c.fit < 3) drop.add(item);
-        else item.fit = c.fit;
-        item.note = c.note || null;
+      for (const [k, s] of settled.entries()) {
+        if (s.status === "rejected") {
+          const why = s.reason instanceof Error ? s.reason.message : String(s.reason);
+          state.note = [state.note, `The check of ${groups[k].length} listings failed (${why}); they are ranked on their pages unread.`].filter(Boolean).join(" ");
+          continue;
+        }
+        const { checks, costUsd, looked } = s.value;
+        state.costUsd += costUsd;
+        state.looked += looked;
+        for (const [n, c] of checks) {
+          const { item } = groups[k][n];
+          if (c.fit < 3) drop.add(item);
+          else item.fit = c.fit;
+          item.note = c.note || null;
+          item.photos = c.photos || null;
+          item.stock = c.stock;
+        }
       }
       state.dropped += drop.size;
       items = items.filter((i) => !drop.has(i));
       if (!items.length) throw new Error("On a closer look none of the listings fit what you asked for. Try saying it another way.");
     }
     ranked = rank();
-    next = [...ranked.fixed.slice(0, TOP), ...ranked.auctions.slice(0, AUCTIONS)].filter((i) => !tried.has(i));
+    // The first eight rather than five, so one more round usually settles it.
+    next = [...ranked.fixed.slice(0, TOP + 3), ...ranked.auctions.slice(0, AUCTIONS)].filter((i) => !tried.has(i));
   }
 
   state.items = ranked.fixed;
@@ -426,7 +500,7 @@ async function run(state: Job): Promise<void> {
 }
 
 // Asks by their text, kept KEEP_MS after they finish, and run one at a time in the process: each is three
-// to four claude processes and up to 29 eBay calls, beside whatever task runs the scheduler has going.
+// to eight claude processes (two at a time) and up to 47 eBay calls (12 searches, 13 + 11 + 11 opened), beside whatever task runs the scheduler has going.
 const asks = new Map<string, Job>();
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -474,6 +548,7 @@ export function startAsk(text: string, again: boolean): void {
     picked: 0,
     opened: 0,
     dropped: 0,
+    looked: 0,
     costUsd: 0,
     took: 0,
     asOf: null,

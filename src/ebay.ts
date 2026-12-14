@@ -7,9 +7,11 @@
 // marketplace account deletion notifications ("not persisting eBay data").
 //
 // Searches are UK sellers only (itemLocationCountry:GB, the reader's call: no import charges, quick
-// delivery, easy returns), Buy It Now and, as a second search, auctions ending within a day. The details
-// call (getItem, one request a listing: getItems, 20 at once, is for eBay's partners only) adds what a
-// search result lacks: the returns, the product's star rating, the item's specifics and the description.
+// delivery, easy returns), Buy It Now and, as a second search, auctions ending within a day, and a third
+// for listings the reader can collect within PICKUP_MILES of Nottingham. The details call (getItem, one
+// request a listing: getItems, 20 at once, is for eBay's partners only) adds what a search result lacks:
+// the returns, the product's star rating, the delivery estimate, the item's specifics, the description
+// and the photos. How far a seller is comes from their postcode district through postcodes.io.
 
 const API = "https://api.ebay.com";
 const MARKETPLACE = "EBAY_GB";
@@ -25,6 +27,16 @@ const AUCTION_HOURS = 24;
 // Used as condition ids: eBay's `conditions:{USED}` leaves out the refurbished grades (2000 to 2500), which a
 // second-hand buyer wants too, and keeps for parts or not working (7000), which they do not.
 const USED_IDS = "2000|2010|2020|2030|2500|3000|4000|5000|6000";
+// Collection: listings within PICKUP_MILES of the middle of Nottingham. eBay's local pickup filter wants a
+// whole postcode (an outcode alone is ignored with a warning): the Council House's. It also refuses
+// itemLocationCountry beside it, which the radius makes needless.
+const PICKUP_FROM = "NG1 2DT";
+const PICKUP_MILES = 25;
+const PICKUP_LIMIT = 50;
+// A delivery eBay estimates past this many days is ranked lower (the reader's call).
+const SLOW_DAYS = 7;
+// eBay serves a photo at any size by the end of its URL; 500px is about 330 tokens an image to the model.
+const PHOTO_SIZE = "s-l500";
 
 export type EbayItem = {
   id: string;
@@ -47,6 +59,19 @@ export type EbayItem = {
   topRated: boolean;
   /** The town when eBay gives it, else the postcode's district. */
   where: string | null;
+  /** The seller's postcode district (GU10), which eBay gives with the rest of the postcode hidden. */
+  area: string | null;
+  /** Miles from Nottingham as the crow flies: eBay's own on a collection search, else district to district. */
+  miles: number | null;
+  /** The seller lets the reader collect, within PICKUP_MILES. */
+  collect: boolean;
+  /** eBay's estimated delivery to NG1 by the postage that arrives soonest (ISO dates), and that postage's
+   * price, which can be more than `postage`, the cheapest. */
+  arrives: { from: string; to: string; cost: number | null } | null;
+  /** The model's line on what the photos show, for a listing it opened. */
+  photos: string | null;
+  /** Its photos are only stock or catalogue pictures, not of the item itself. */
+  stock: boolean;
   /** eBay's own line from the condition and the item's specifics, often the model, size or colour. */
   short: string | null;
   /** Opened with getItem: the returns, rating and sold count below come from it. */
@@ -142,6 +167,18 @@ async function call(path: string, params: Record<string, string>, retried = fals
   return JSON.parse(body);
 }
 
+// The delivery window of the postage that arrives soonest, as eBay estimates it to NG1, and its price: the
+// soonest rather than the cheapest because in December 2026 eBay gave Royal Mail Standard Tracked "26 Dec"
+// (Boxing Day) on listings whose Express, a pound more, said 16 to 18 Dec. The cheaper of two that arrive
+// the same day.
+function arrivalOf(options: any[]): { from: string; to: string; cost: number | null } | null {
+  const dated = options
+    .filter((o) => Number.isFinite(Date.parse(o?.maxEstimatedDeliveryDate)))
+    .sort((a, b) => Date.parse(a.maxEstimatedDeliveryDate) - Date.parse(b.maxEstimatedDeliveryDate) || (pounds(a.shippingCost) ?? 1e9) - (pounds(b.shippingCost) ?? 1e9));
+  const o = dated[0];
+  return o ? { from: text(o.minEstimatedDeliveryDate) ?? o.maxEstimatedDeliveryDate, to: o.maxEstimatedDeliveryDate, cost: pounds(o.shippingCost) } : null;
+}
+
 // One search result as the page needs it. A result without an id, a title or a price in pounds is dropped.
 function itemOf(s: any): EbayItem | null {
   const id = text(s?.itemId);
@@ -157,6 +194,8 @@ function itemOf(s: any): EbayItem | null {
   const costs = ship.map((o: any) => pounds(o?.shippingCost)).filter((n: number | null): n is number => n !== null);
   const was = pounds(s.marketingPrice?.originalPrice);
   const loc = s.itemLocation ?? {};
+  // Only a collection search gives the distance, so one that does is a listing to collect.
+  const miles = s.distanceFromPickupLocation?.unitOfMeasure === "mi" ? num(s.distanceFromPickupLocation.value) : null;
   return {
     id,
     title,
@@ -177,6 +216,12 @@ function itemOf(s: any): EbayItem | null {
     },
     topRated: s.topRatedBuyingExperience === true,
     where: text(loc.city) ?? text(String(loc.postalCode ?? "").replace(/\*+$/, "")),
+    area: text(String(loc.postalCode ?? "").replace(/[\s*]+$/, "").toUpperCase()),
+    miles,
+    collect: miles !== null && miles <= PICKUP_MILES,
+    arrives: arrivalOf(ship),
+    photos: null,
+    stock: false,
     short: text(s.shortDescription),
     deep: false,
     returns: null,
@@ -191,27 +236,33 @@ function itemOf(s: any): EbayItem | null {
 const cache = new Map<string, { at: number; result: EbaySearch }>();
 
 /**
- * One search of eBay UK: Buy It Now, or with `auctions` the auctions ending within a day. UK sellers who
- * post to the UK only; `max` is a price ceiling in pounds, `cond` new or used. Kept 15 minutes, a search
- * that failed not at all; `force` asks eBay again.
+ * One search of eBay UK: Buy It Now, or with `auctions` the auctions ending within a day, UK sellers who post
+ * to the UK only; or with `pickup` Buy It Now the reader can collect within PICKUP_MILES of Nottingham.
+ * `max` is a price ceiling in pounds, `cond` new or used. Kept 15 minutes, a search that failed not at all;
+ * `force` asks eBay again.
  */
-export async function searchEbay(p: { q: string; max: number | null; cond: "new" | "used" | null; auctions: boolean; force?: boolean }): Promise<EbaySearch> {
-  const key = JSON.stringify([p.q.toLowerCase(), p.max, p.cond, p.auctions]);
+export async function searchEbay(p: { q: string; max: number | null; cond: "new" | "used" | null; auctions: boolean; pickup?: boolean; force?: boolean }): Promise<EbaySearch> {
+  const key = JSON.stringify([p.q.toLowerCase(), p.max, p.cond, p.auctions, !!p.pickup]);
   const kept = cache.get(key);
   if (kept && !p.force && Date.now() - kept.at < CACHE_MS) return kept.result;
-  const filter = [
-    p.auctions ? "buyingOptions:{AUCTION}" : "buyingOptions:{FIXED_PRICE}",
-    "itemLocationCountry:GB",
-    "deliveryCountry:GB",
-  ];
-  if (p.auctions) filter.push(`itemEndDate:[..${new Date(Date.now() + AUCTION_HOURS * 3_600_000).toISOString()}]`);
+  const filter = p.pickup
+    ? [
+        "buyingOptions:{FIXED_PRICE}",
+        "deliveryOptions:{SELLER_ARRANGED_LOCAL_PICKUP}",
+        "pickupCountry:GB",
+        `pickupPostalCode:${PICKUP_FROM}`,
+        `pickupRadius:${PICKUP_MILES}`,
+        "pickupRadiusUnit:mi",
+      ]
+    : [p.auctions ? "buyingOptions:{AUCTION}" : "buyingOptions:{FIXED_PRICE}", "itemLocationCountry:GB", "deliveryCountry:GB"];
+  if (p.auctions && !p.pickup) filter.push(`itemEndDate:[..${new Date(Date.now() + AUCTION_HOURS * 3_600_000).toISOString()}]`);
   if (p.max) filter.push(`price:[..${p.max}]`, "priceCurrency:GBP");
   if (p.cond) filter.push(p.cond === "new" ? "conditions:{NEW}" : `conditionIds:{${USED_IDS}}`);
   try {
     const data = await call("/buy/browse/v1/item_summary/search", {
       q: p.q,
       filter: filter.join(","),
-      limit: String(p.auctions ? AUCTION_LIMIT : FIXED_LIMIT),
+      limit: String(p.pickup ? PICKUP_LIMIT : p.auctions ? AUCTION_LIMIT : FIXED_LIMIT),
       fieldgroups: "MATCHING_ITEMS,EXTENDED",
     });
     const items = (Array.isArray(data.itemSummaries) ? data.itemSummaries : []).map(itemOf).filter((i: EbayItem | null): i is EbayItem => i !== null);
@@ -242,13 +293,22 @@ const strip = (html: string) =>
     .trim();
 
 /**
- * Open one listing with getItem: its returns, the product's rating and how many have sold go on the item;
- * what the model reads in its check (the specifics, the seller's note on the condition, the description cut
- * at `chars`) comes back as text. Throws EbayRefused when eBay says no, any other error when the listing
- * will not open (an item group's parent, one just ended), which leaves the item as its search result had it.
+ * Open one listing with getItem: its returns, the product's rating, how many have sold, the delivery
+ * estimate and whether it can be collected go on the item; what the model reads in its check (the
+ * specifics, the seller's note on the condition, the description cut at `chars`) comes back as text, with
+ * the photos' addresses at PHOTO_SIZE, the main one first. Throws EbayRefused when eBay says no, any other
+ * error when the listing will not open (an item group's parent, one just ended), which leaves the item as
+ * its search result had it.
  */
-export async function detail(item: EbayItem, chars = 1500): Promise<string> {
+export async function detail(item: EbayItem, chars = 1500): Promise<{ facts: string; photos: string[] }> {
   const d = await call(`/buy/browse/v1/item/${encodeURIComponent(item.id)}`, {});
+  item.arrives = arrivalOf(Array.isArray(d.shippingOptions) ? d.shippingOptions : []) ?? item.arrives;
+  const ways = (Array.isArray(d.estimatedAvailabilities) ? d.estimatedAvailabilities : []).flatMap((a: any) => (Array.isArray(a?.deliveryOptions) ? a.deliveryOptions : []));
+  if (ways.includes("SELLER_ARRANGED_LOCAL_PICKUP") && item.miles !== null && item.miles <= PICKUP_MILES) item.collect = true;
+  const photos = [d.image, ...(Array.isArray(d.additionalImages) ? d.additionalImages : [])]
+    .map((i: any) => text(i?.imageUrl))
+    .filter((u: string | null): u is string => !!u)
+    .map((u: string) => u.replace(/\/s-l\d+\./, `/${PHOTO_SIZE}.`));
   const terms = d.returnTerms;
   if (terms && typeof terms.returnsAccepted === "boolean") {
     // eBay's own samples give CALENDAR_DAY; DAY and BUSINESS_DAY are in its unit list too.
@@ -270,13 +330,77 @@ export async function detail(item: EbayItem, chars = 1500): Promise<string> {
     .map(([name, value]: string[]) => `${name}: ${value}`)
     .join("; ");
   const description = strip(String(d.description ?? "")).slice(0, chars);
-  return [
+  const facts = [
     aspects && `Specifics: ${aspects}`,
     text(d.conditionDescription) && `Seller's note on the condition: ${text(d.conditionDescription)}`,
     description && `Description: ${description}`,
   ]
     .filter(Boolean)
     .join("\n");
+  return { facts, photos: [...new Set(photos)] };
+}
+
+/**
+ * One of a listing's photos for the model: base64 and its type, read from its first bytes. Only from eBay's
+ * image host; null for anything that fails or is not a JPEG, PNG or WebP.
+ */
+export async function photoOf(url: string): Promise<{ media_type: string; data: string } | null> {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || !u.hostname.endsWith(".ebayimg.com")) return null;
+    const res = await fetch(u, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const b = Buffer.from(await res.arrayBuffer());
+    if (b.length > 3_000_000) return null;
+    const type =
+      b[0] === 0xff && b[1] === 0xd8
+        ? "image/jpeg"
+        : b.subarray(0, 4).toString("hex") === "89504e47"
+          ? "image/png"
+          : b.subarray(8, 12).toString("latin1") === "WEBP"
+            ? "image/webp"
+            : null;
+    return type ? { media_type: type, data: b.toString("base64") } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Where a postcode district is, from postcodes.io (ONS data, free, no key), kept for the process: districts
+// do not move. A failed lookup is not kept, so the next ask tries again.
+const districts = new Map<string, Promise<{ lat: number; lng: number } | null>>();
+function districtAt(area: string): Promise<{ lat: number; lng: number } | null> {
+  let at = districts.get(area);
+  if (!at) {
+    at = fetch(`https://api.postcodes.io/outcodes/${encodeURIComponent(area)}`, { signal: AbortSignal.timeout(8_000) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: any) => {
+        const lat = num(j?.result?.latitude);
+        const lng = num(j?.result?.longitude);
+        return lat !== null && lng !== null ? { lat, lng } : null;
+      })
+      .catch(() => null);
+    districts.set(area, at);
+    at.then((v) => v === null && districts.delete(area));
+  }
+  return at;
+}
+
+/** Each item's miles from Nottingham, district to district, where a collection search has not given it. */
+export async function placeAll(items: EbayItem[]): Promise<void> {
+  const home = await districtAt(DELIVER_TO);
+  if (!home) return;
+  const rad = Math.PI / 180;
+  await Promise.all(
+    items
+      .filter((i) => i.miles === null && i.area)
+      .map(async (i) => {
+        const at = await districtAt(i.area!);
+        if (!at) return;
+        const a = Math.sin(((at.lat - home.lat) * rad) / 2) ** 2 + Math.cos(home.lat * rad) * Math.cos(at.lat * rad) * Math.sin(((at.lng - home.lng) * rad) / 2) ** 2;
+        i.miles = Math.round(3959 * 2 * Math.asin(Math.sqrt(a)));
+      }),
+  );
 }
 
 // What the condition is worth against the price: new over used, refurbished between, and an item sold for
@@ -299,6 +423,7 @@ const CONDITION: Record<string, number> = {
 };
 
 const money = (n: number) => (Number.isInteger(n) ? `£${n}` : `£${n.toFixed(2)}`);
+const day = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
 
 function hoursLeft(endsAt: string): number | null {
   const t = Date.parse(endsAt);
@@ -362,22 +487,36 @@ export function judge(item: EbayItem, fit: number): void {
       `${item.auction.bids} ${item.auction.bids === 1 ? "bid" : "bids"}${left !== null ? `, ends in ${left < 1 ? `${Math.max(1, Math.round(left * 60))} min` : `${Math.round(left)}h`}` : ""}; the price will rise`,
     );
   }
-  if (item.postage === null) {
+  if (item.collect) reasons.push(`${item.postage === null ? "Collect" : "Or collect"}${item.where ? ` in ${item.where}` : ""}, ${item.miles} mi`);
+  if (item.postage === null && !item.collect) {
     f *= 0.8;
     flags.push("No postage price: may be collection only");
   } else if (item.postage === 0) reasons.push("Free postage");
+  // A slow delivery counts against it (the reader's call); not when it can be collected instead.
+  const by = item.arrives ? Date.parse(item.arrives.to) : Number.NaN;
+  if (!item.collect && by - Date.now() > SLOW_DAYS * 86_400_000) {
+    f *= 0.9;
+    flags.push(`Arrives by ${day.format(by)}, over a week`);
+  }
+  // Stock pictures are what a shop shows for a new item; for a used one they hide its state.
+  if (item.stock && item.conditionId !== "1000" && item.conditionId !== "1500") {
+    f *= 0.9;
+    flags.push("Only stock photos");
+  }
   if (item.was) reasons.push(`${money(item.was - item.price)} off`);
-  const total = Math.max(1, item.price + (item.postage ?? 0));
-  item.score = f / total ** 0.55;
+  item.score = f / Math.max(1, totalOf(item)) ** 0.55;
   item.reasons = reasons;
   item.flags = flags;
 }
+
+/** What it costs to have: the price with postage, or the price alone when it is collection only. */
+export const totalOf = (i: EbayItem) => i.price + (i.postage ?? 0);
 
 /** The middle total (price and postage) of the Buy It Now items, or null without any. */
 export function medianTotal(items: EbayItem[]): number | null {
   const totals = items
     .filter((i) => !i.auction)
-    .map((i) => i.price + (i.postage ?? 0))
+    .map(totalOf)
     .sort((a, b) => a - b);
   if (!totals.length) return null;
   const m = Math.floor(totals.length / 2);
