@@ -26,6 +26,10 @@ services:
       # A ScraperAPI key (scraperapi.com; the free plan is 1,000 credits). Set, /amazon searches
       # amazon.co.uk through it, 5 credits a search; unset, the page says what to add.
       SCRAPERAPI_KEY: ${SCRAPERAPI_KEY:-}
+      # A production keyset from developer.ebay.com (the Browse API, 5,000 calls a day free). Set, /ebay finds
+      # the best buys on eBay UK for a request in your own words; unset, the page says what to add.
+      EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}
+      EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
       # A token for the EPC register (get-energy-performance-data.communities.gov.uk). Set, the homes task
       # matches listings to their certificates and prices their energy in the month's cost.
       EPC_TOKEN: ${EPC_TOKEN:-}

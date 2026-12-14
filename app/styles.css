@@ -1397,6 +1397,39 @@ a.chip:active {
   @apply text-muted;
 }
 
+/* The eBay page (components/Ebay.tsx): the Vinted page's ask and rows, with square product photos shown
+   whole on white (eBay's are mostly products on white, not clothes worn), the five best numbered, the
+   model's note from each one's page, and the rest folded under them. */
+/* The sidebar, the phone's tabs and the crumb capitalise a task's name; eBay's own starts lower case. */
+.ebay-name {
+  @apply normal-case;
+}
+.ebay-photo {
+  @apply relative;
+}
+.ebay-img {
+  @apply h-[72px] w-[72px] bg-white object-contain sm:h-[88px] sm:w-[88px];
+}
+.ebay-rank {
+  @apply absolute -top-1.5 -left-1.5 z-10 flex size-5 items-center justify-center rounded-full bg-accent text-[11px] font-semibold tabular-nums text-white;
+}
+.ebay-note {
+  @apply text-[12.5px] text-soft text-pretty;
+}
+.ebay-was {
+  @apply line-through;
+}
+.ebay-rest,
+.ebay-again {
+  @apply mt-3;
+}
+.ebay-heading {
+  @apply mt-5 mb-1 text-[13.5px] font-semibold text-ink;
+}
+.ebay-heading-note {
+  @apply mb-2 text-[12.5px];
+}
+
 /* The Amazon page (components/Amazon.tsx): one query, Amazon's own first page in its order, each result
    its photo, the title, where Amazon put it and what buyers said, and the price on the right. The form is
    the field and the button on one line. */

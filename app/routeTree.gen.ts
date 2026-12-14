@@ -11,11 +11,13 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AmazonRouteImport } from './routes/amazon'
+import { Route as EbayRouteImport } from './routes/ebay'
 import { Route as HomesRouteImport } from './routes/homes'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as LayoutRouteImport } from './routes/layout'
 import { Route as VintedRouteImport } from './routes/vinted'
 import { Route as AdminAuthedRouteImport } from './routes/admin/_authed'
+import { Route as AdminEbayRouteImport } from './routes/admin/ebay'
 import { Route as AdminHomesRouteImport } from './routes/admin/homes'
 import { Route as AdminLoginRouteImport } from './routes/admin/login'
 import { Route as AdminLogoutRouteImport } from './routes/admin/logout'
@@ -54,6 +56,11 @@ const AmazonRoute = AmazonRouteImport.update({
   path: '/amazon',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EbayRoute = EbayRouteImport.update({
+  id: '/ebay',
+  path: '/ebay',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HomesRoute = HomesRouteImport.update({
   id: '/homes',
   path: '/homes',
@@ -77,6 +84,11 @@ const VintedRoute = VintedRouteImport.update({
 const AdminAuthedRoute = AdminAuthedRouteImport.update({
   id: '/admin/_authed',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminEbayRoute = AdminEbayRouteImport.update({
+  id: '/admin/ebay',
+  path: '/admin/ebay',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminHomesRoute = AdminHomesRouteImport.update({
@@ -223,11 +235,13 @@ const AdminAuthedRunsTaskRunIdFilesFileRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/amazon': typeof AmazonRoute
+  '/ebay': typeof EbayRoute
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
   '/vinted': typeof VintedRoute
   '/admin': typeof AdminAuthedRouteWithChildren
+  '/admin/ebay': typeof AdminEbayRoute
   '/admin/homes': typeof AdminHomesRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/logout': typeof AdminLogoutRoute
@@ -259,10 +273,12 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/amazon': typeof AmazonRoute
+  '/ebay': typeof EbayRoute
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
   '/vinted': typeof VintedRoute
+  '/admin/ebay': typeof AdminEbayRoute
   '/admin/homes': typeof AdminHomesRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/logout': typeof AdminLogoutRoute
@@ -295,11 +311,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/amazon': typeof AmazonRoute
+  '/ebay': typeof EbayRoute
   '/homes': typeof HomesRoute
   '/jobs': typeof JobsRoute
   '/layout': typeof LayoutRoute
   '/vinted': typeof VintedRoute
   '/admin/_authed': typeof AdminAuthedRouteWithChildren
+  '/admin/ebay': typeof AdminEbayRoute
   '/admin/homes': typeof AdminHomesRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/logout': typeof AdminLogoutRoute
@@ -333,11 +351,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/amazon'
+    | '/ebay'
     | '/homes'
     | '/jobs'
     | '/layout'
     | '/vinted'
     | '/admin'
+    | '/admin/ebay'
     | '/admin/homes'
     | '/admin/login'
     | '/admin/logout'
@@ -369,10 +389,12 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/amazon'
+    | '/ebay'
     | '/homes'
     | '/jobs'
     | '/layout'
     | '/vinted'
+    | '/admin/ebay'
     | '/admin/homes'
     | '/admin/login'
     | '/admin/logout'
@@ -404,11 +426,13 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/amazon'
+    | '/ebay'
     | '/homes'
     | '/jobs'
     | '/layout'
     | '/vinted'
     | '/admin/_authed'
+    | '/admin/ebay'
     | '/admin/homes'
     | '/admin/login'
     | '/admin/logout'
@@ -441,11 +465,13 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AmazonRoute: typeof AmazonRoute
+  EbayRoute: typeof EbayRoute
   HomesRoute: typeof HomesRoute
   JobsRoute: typeof JobsRoute
   LayoutRoute: typeof LayoutRoute
   VintedRoute: typeof VintedRoute
   AdminAuthedRoute: typeof AdminAuthedRouteWithChildren
+  AdminEbayRoute: typeof AdminEbayRoute
   AdminHomesRoute: typeof AdminHomesRoute
   AdminLoginRoute: typeof AdminLoginRoute
   AdminLogoutRoute: typeof AdminLogoutRoute
@@ -483,6 +509,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AmazonRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ebay': {
+      id: '/ebay'
+      path: '/ebay'
+      fullPath: '/ebay'
+      preLoaderRoute: typeof EbayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/homes': {
       id: '/homes'
       path: '/homes'
@@ -516,6 +549,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminAuthedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/ebay': {
+      id: '/admin/ebay'
+      path: '/admin/ebay'
+      fullPath: '/admin/ebay'
+      preLoaderRoute: typeof AdminEbayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/homes': {
@@ -782,11 +822,13 @@ const ApiTasksRouteWithChildren = ApiTasksRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AmazonRoute: AmazonRoute,
+  EbayRoute: EbayRoute,
   HomesRoute: HomesRoute,
   JobsRoute: JobsRoute,
   LayoutRoute: LayoutRoute,
   VintedRoute: VintedRoute,
   AdminAuthedRoute: AdminAuthedRouteWithChildren,
+  AdminEbayRoute: AdminEbayRoute,
   AdminHomesRoute: AdminHomesRoute,
   AdminLoginRoute: AdminLoginRoute,
   AdminLogoutRoute: AdminLogoutRoute,
