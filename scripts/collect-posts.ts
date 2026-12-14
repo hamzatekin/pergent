@@ -111,7 +111,10 @@ function decode(s: string) {
     .replace(/&#x2F;/gi, "/")
     .replace(/&hellip;/g, "…")
     .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#(\d+);/g, (m, n) => {
+      const cp = Number(n);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
     .replace(/&amp;/g, "&");
 }
 
@@ -132,7 +135,19 @@ async function get(url: string) {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
     if (res.status === 429 && attempt < 1) {
-      const wait = Number(res.headers.get("retry-after") ?? res.headers.get("x-ratelimit-reset") ?? 10) * 1000;
+      await res.body?.cancel().catch(() => {});
+      const retry = res.headers.get("retry-after");
+      const reset = res.headers.get("x-ratelimit-reset");
+      let wait = 10_000;
+      if (retry) {
+        const secs = Number(retry);
+        const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(retry) - Date.now();
+        if (Number.isFinite(ms) && ms > 0) wait = ms;
+      } else if (reset) {
+        const n = Number(reset);
+        const ms = n > 1e9 ? n * 1000 - Date.now() : n * 1000;
+        if (Number.isFinite(ms) && ms > 0) wait = ms;
+      }
       if (Date.now() + wait + 20_000 < deadline) {
         await sleep(wait);
         continue;
@@ -260,7 +275,7 @@ async function appStore(app: StoreApp, country: string): Promise<Post[]> {
     for (const e of entries) {
       const at = Date.parse(e.updated.label);
       const rating = Number(e["im:rating"].label);
-      if (at < storeSince || rating > maxRating) continue;
+      if (!Number.isFinite(at) || at < storeSince || rating > maxRating) continue;
       posts.push({
         id: `appstore:${e.id.label}`,
         source: "appstore",
@@ -289,7 +304,7 @@ async function googlePlay(app: StoreApp): Promise<Post[]> {
     const res = await gplay.reviews({ appId: app.play!, country: "gb", lang: "en", sort: gplay.sort.NEWEST, num: 150, paginate: true, nextPaginationToken: token, requestOptions: { timeout: { request: 20_000 } } });
     for (const r of res.data) {
       const at = Date.parse(r.date);
-      if (at < storeSince || r.score > maxRating || !r.text?.trim()) continue;
+      if (!Number.isFinite(at) || at < storeSince || r.score > maxRating || !r.text?.trim()) continue;
       posts.push({
         id: `play:${r.id}`,
         source: "play",

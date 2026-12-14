@@ -1,7 +1,7 @@
-// App shell cache: precache the shell, serve Vite's hashed assets and the icons cache-first, and leave
-// everything else to the network: pages, /api, /admin and the app's /_serverFn data calls.
-const CACHE = "pergent-v5";
-const SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
+// App shell cache: precache the static icons/manifest, serve Vite's hashed assets and the icons
+// cache-first, and leave everything else to the network: pages, /api, /admin and /_serverFn calls.
+const CACHE = "pergent-v6";
+const SHELL = ["/manifest.webmanifest", "/icon.svg"];
 const STATIC = /^\/(assets\/|icon|apple-touch-icon|manifest\.webmanifest$)/;
 
 self.addEventListener("install", (event) => {
@@ -21,9 +21,17 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== location.origin) return;
 
-  // Navigations: network first, the last cached front page when offline (pages are server-rendered).
+  // Navigations: network first, with a simple offline response when unreachable.
   if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).catch(() => caches.match("/")));
+    event.respondWith(
+      fetch(event.request).catch(
+        () =>
+          new Response("<!doctype html><meta charset=utf-8><title>Offline · pergent</title><p>You are offline.</p>", {
+            status: 503,
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }),
+      ),
+    );
     return;
   }
   if (!STATIC.test(url.pathname)) return;
@@ -34,7 +42,10 @@ self.addEventListener("fetch", (event) => {
       (hit) =>
         hit ??
         fetch(event.request).then((res) => {
-          if (res.ok) caches.open(CACHE).then((cache) => cache.put(event.request, res.clone()));
+          if (res.ok) {
+            const copy = res.clone();
+            event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)));
+          }
           return res;
         }),
     ),

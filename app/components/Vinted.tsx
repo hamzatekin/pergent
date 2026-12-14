@@ -84,7 +84,8 @@ export function VintedBoard({ data }: { data: VintedPage }) {
     }
   }
 
-  const items = [...(r?.items ?? [])].sort(sort === "price" ? (a, b) => a.price - b.price : (a, b) => b.score - a.score);
+  const kwSort = sort === "price" ? "price" : "value";
+  const items = [...(r?.items ?? [])].sort(kwSort === "price" ? (a, b) => a.price - b.price : (a, b) => b.score - a.score);
   const checked = r?.items.filter((i) => i.deep).length ?? 0;
   const header = (
     <>
@@ -203,10 +204,10 @@ export function VintedBoard({ data }: { data: VintedPage }) {
             Vinted's buyer protection, and shipping comes at checkout.
           </p>
           <nav className="feed-chips">
-            <button type="button" className="chip" data-active={sort === "value"} onClick={() => setSort("value")}>
+            <button type="button" className="chip" data-active={kwSort === "value"} onClick={() => setSort("value")}>
               Best value
             </button>
-            <button type="button" className="chip" data-active={sort === "price"} onClick={() => setSort("price")}>
+            <button type="button" className="chip" data-active={kwSort === "price"} onClick={() => setSort("price")}>
               Cheapest
             </button>
             <span className="chips-gap" />

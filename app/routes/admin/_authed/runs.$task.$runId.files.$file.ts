@@ -14,7 +14,8 @@ export const Route = createFileRoute("/admin/_authed/runs/$task/$runId/files/$fi
         if (!loggedIn()) return seeOther("/admin/login");
         if (!listRuns(task).some((r) => r.runId === runId)) return new Response("no such run", { status: 404 });
         const dir = runDir(task, runId);
-        if (!(await readdir(dir).catch(() => [] as string[])).includes(file)) return new Response("no such file", { status: 404 });
+        const files = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => e.isFile()).map((e) => e.name);
+        if (!files.includes(file)) return new Response("no such file", { status: 404 });
         return new Response(await readFile(join(dir, file)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
       },
     },

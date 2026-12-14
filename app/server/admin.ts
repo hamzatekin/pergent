@@ -47,12 +47,24 @@ export function guardPost(request: Request, { login = false } = {}): Response | 
   return null;
 }
 
-export const backTo = (back: string, task: string) => (/^\/(read|admin)\//.test(back) ? back : `/read/${task}`);
+export const backTo = (back: string, task: string) => (/^\/(read|admin)\/[!-~]*$/.test(back) ? back : `/read/${task}`);
 
-// Whether the JSON API answers for a task: only one in tasks/. The database still holds the runs of a
-// task that has been removed (the private `today`, built from the reader's notes), and those stay unread.
-export async function canRead(task: string) {
-  return (await listTasks()).includes(task);
+// Whether the JSON API answers for a task: public tasks (tab !== false) for anyone, private tasks
+// (tab === false) only with the admin cookie. Removed tasks (like `today`) stay unread.
+export async function canRead(task: string): Promise<"public" | "private" | false> {
+  if (!(await listTasks()).includes(task)) return false;
+  const config = await loadTask(task).then((t) => t.config, () => null);
+  if (!config) return false;
+  if (config.tab !== false) return "public";
+  return loggedIn() ? "private" : false;
+}
+
+export async function readableTasks(): Promise<{ tasks: string[]; private: boolean }> {
+  const authed = loggedIn();
+  const names = await listTasks();
+  if (authed) return { tasks: names, private: true };
+  const checks = await Promise.all(names.map(async (n) => [n, await loadTask(n).then((t) => t.config.tab !== false, () => false)] as const));
+  return { tasks: checks.filter(([, ok]) => ok).map(([n]) => n), private: false };
 }
 
 // Only a task with `"mute": true` has a never-show list (src/mute.ts).

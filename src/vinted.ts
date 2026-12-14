@@ -109,9 +109,10 @@ export class VintedBlocked extends Error {
 let nextAt = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function pace() {
-  const wait = nextAt - Date.now();
+  const at = Math.max(Date.now(), nextAt);
+  nextAt = at + GAP_MS;
+  const wait = at - Date.now();
   if (wait > 0) await sleep(wait);
-  nextAt = Date.now() + GAP_MS;
 }
 
 async function get(url: string): Promise<string> {
@@ -292,9 +293,12 @@ function sellerFactor(feedback: number | null, reputation: number | null): numbe
 
 function measurement(text: string): string | null {
   const m =
-    /(\d{2}(?:\.\d)?)\s*(?:"|”|inches|inch|in)?\s*pit\s*to\s*pit/i.exec(text) ??
-    /pit\s*to\s*pit\s*[:\-–]?\s*(\d{2}(?:\.\d)?)/i.exec(text);
-  return m ? `${m[1]}"` : null;
+    /(\d{2}(?:\.\d)?)\s*(cm|"|”|inches|inch|in)?\s*pit\s*to\s*pit/i.exec(text) ??
+    /pit\s*to\s*pit\s*[:\-–]?\s*(\d{2}(?:\.\d)?)\s*(cm|"|”|inches|inch|in)?/i.exec(text);
+  if (!m) return null;
+  const unit = m[2]?.toLowerCase();
+  const isCm = unit === "cm" || (!unit && Number(m[1]) > 35);
+  return isCm ? `${m[1]}cm` : `${m[1]}"`;
 }
 
 // The title's "Medium" is the listing's size, but sellers sometimes list a bigger labelled jumper as M.
@@ -557,9 +561,11 @@ export async function searchVinted(input: VintedParams): Promise<VintedSearch> {
       error,
       blocked,
     };
-    remember(key, result);
+    if (!error) remember(key, result);
     return result;
-  })().finally(() => inflight.delete(key));
+  })().finally(() => {
+    if (inflight.get(key) === job) inflight.delete(key);
+  });
 
   inflight.set(key, job);
   return job;

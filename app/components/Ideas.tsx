@@ -936,7 +936,7 @@ function Actions({ data }: { data: ProblemPage }) {
       {data.mergeTargets.length > 0 && (
         <form method="post" action={action} className="merge">
           <input type="hidden" name="action" value="merge" />
-          <select name="into" aria-label="Merge into" defaultValue="">
+          <select name="into" aria-label="Merge into" defaultValue="" required>
             <option value="" disabled>
               Merge into…
             </option>
@@ -958,6 +958,7 @@ function Actions({ data }: { data: ProblemPage }) {
 // The verdict: code's call from the model's six scores, the reason, the competitors the search found,
 // the market guess and the smallest test.
 function VerdictCard({ data }: { data: ProblemPage }) {
+  useRefreshWhile(data.judging);
   const v = data.verdict;
   if (!v)
     return (

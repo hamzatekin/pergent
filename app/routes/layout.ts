@@ -14,7 +14,7 @@ export const Route = createFileRoute("/layout")({
         const layout = form.get("layout");
         const task = String(form.get("task") ?? "");
         const next = String(form.get("next") ?? "");
-        const headers = new Headers({ location: /^\/(read(\/|$)|$)/.test(next) ? next : "/read", "cache-control": "no-store" });
+        const headers = new Headers({ location: /^\/(read(\/[!-~]*)?)?$/.test(next) ? next : "/read", "cache-control": "no-store" });
         if (isLayout(layout) && /^[a-z0-9-]+$/.test(task)) headers.append("set-cookie", layoutCookie(task, layout));
         return new Response(null, { status: 303, headers });
       },

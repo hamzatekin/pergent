@@ -45,7 +45,9 @@ export const isWaiting = (name: string) => waiting.includes(name);
 // run the UI fetches as a read, and every page opened with the admin cookie; after PAUSE_AFTER_DAYS
 // without one the scheduler stops starting tasks, and the next read turns it back on. A fresh
 // database has no read yet, so a new deployment stays quiet until the paper is opened once.
-export const PAUSE_AFTER_DAYS = Number(process.env.SCHEDULER_PAUSE_DAYS ?? 7);
+const rawPauseDays = process.env.SCHEDULER_PAUSE_DAYS?.trim();
+const parsedPauseDays = rawPauseDays ? Number(rawPauseDays) : 7;
+export const PAUSE_AFTER_DAYS = Number.isFinite(parsedPauseDays) && parsedPauseDays > 0 ? parsedPauseDays : 7;
 const DAY = 86_400_000;
 
 export function lastReadAt(): string | null {
@@ -91,16 +93,21 @@ export function schedulerStatus() {
 function field(spec: string, min: number, max: number): Set<number> {
   const out = new Set<number>();
   for (const part of spec.split(",")) {
-    const [range, step = "1"] = part.split("/");
+    const slash = part.split("/");
+    if (!part || slash.length > 2) throw new Error(`bad cron field: ${spec}`);
+    const [range, stepStr = "1"] = slash;
+    if (!/^\d+$/.test(stepStr)) throw new Error(`bad cron field: ${spec}`);
+    const step = Number(stepStr);
     let lo = min;
     let hi = max;
     if (range !== "*") {
-      const [a, b] = range.split("-").map(Number);
-      lo = a;
-      hi = b ?? (part.includes("/") ? max : a);
+      const dash = range.split("-");
+      if (dash.length > 2 || dash.some((d) => !/^\d+$/.test(d))) throw new Error(`bad cron field: ${spec}`);
+      lo = Number(dash[0]);
+      hi = dash.length === 2 ? Number(dash[1]) : slash.length === 2 ? max : lo;
     }
-    if (!Number.isInteger(lo) || !Number.isInteger(hi) || !Number.isInteger(Number(step)) || Number(step) < 1) throw new Error(`bad cron field: ${spec}`);
-    for (let v = lo; v <= hi; v += Number(step)) out.add(v);
+    if (step < 1 || lo < min || hi > max || lo > hi) throw new Error(`bad cron field: ${spec}`);
+    for (let v = lo; v <= hi; v += step) out.add(v);
   }
   return out;
 }

@@ -52,10 +52,15 @@ async function download(dir: string, id: string, urls: string[]): Promise<{ phot
       if (res.status === 403 || res.status === 429) return { photos, refused: true, putOff: false };
       if (res.status >= 500) return { photos, refused: false, putOff: true };
       if (!res.ok) continue;
-      const bytes = Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
+      let bytes: Buffer;
+      try {
+        bytes = Buffer.from(await res.arrayBuffer());
+      } catch {
+        return { photos, refused: false, putOff: true };
+      }
       const type = sniff(bytes);
       const size = type && imageSize(bytes, type.mediaType);
-      if (!type?.mediaType.startsWith("image/") || bytes.length > MAX_BYTES || !size || Math.max(...size) > MAX_SIDE) break;
+      if (!type?.mediaType.startsWith("image/") || bytes.length > MAX_BYTES || !size || Math.max(...size) > MAX_SIDE) continue;
       const file = join(dir, "photos", `${id.replace(/[^\w-]/g, "_")}-${i + 1}.${type.ext}`);
       await writeFile(file, bytes);
       photos.push({ file, mediaType: type.mediaType, tokens: tokensOf(bytes, type.mediaType) });

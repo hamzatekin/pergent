@@ -63,8 +63,14 @@ function decode(s: string) {
     .replace(/&#0?39;|&#x27;|&apos;/g, "'")
     .replace(/&#x2F;/gi, "/")
     .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (m, n) => {
+      const cp = Number(n);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (m, n) => {
+      const cp = parseInt(n, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
     .replace(/&amp;/g, "&");
 }
 
@@ -162,24 +168,27 @@ function sponsorship(body: string) {
 // alone ("£65,000") counts as both ends. A day or hour rate is read only when the advert says so, and a
 // figure in millions or billions (funding, revenue) is not pay.
 const CURRENCY: Record<string, string> = { "£": "GBP", $: "USD", "€": "EUR" };
+const SALARY_RE = /([£$€])\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\d,])\s?([kK])?(?!\s?(?:[mMbB]\b|bn\b|million|billion))(?:\s*(?:-|–|—|to)\s*(?:[£$€]\s?)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\d,])\s?([kK])?(?!\s?(?:[mMbB]\b|bn\b|million|billion)))?(?:[^.\n]{0,20}?(?:\b(?:per|an?)|\/)\s*(day|hour|annum|year))?/g;
 function salary(s: string): Pick<Job, "salaryMin" | "salaryMax" | "currency" | "salaryPeriod"> | null {
-  const m = s.match(/([£$€])\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kK])?(?!\s?(?:[mMbB]\b|bn\b|million|billion))(?:\s*(?:-|–|—|to)\s*(?:[£$€]\s?)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kK])?)?(?:[^.\n]{0,20}?\b(per|an?|\/)\s*(day|hour|annum|year))?/);
-  if (!m) return null;
   const n = (v: string, k?: string) => Number(v.replace(/,/g, "")) * (k ? 1000 : 1);
-  const lo = n(m[2], m[3] ?? m[5]);
-  const hi = m[4] ? n(m[4], m[5] ?? m[3]) : lo;
-  const period = m[7] ? (/day/i.test(m[7]) ? "day" : /hour/i.test(m[7]) ? "hour" : "year") : lo >= 10_000 ? "year" : null;
-  if (!period || hi < lo || (period === "year" && lo < 10_000)) return null;
-  return { salaryMin: lo, salaryMax: hi, currency: CURRENCY[m[1]], salaryPeriod: period };
+  for (const m of s.matchAll(SALARY_RE)) {
+    const lo = n(m[2], m[3] ?? m[5]);
+    const hi = m[4] ? n(m[4], m[5] ?? m[3]) : lo;
+    const period = m[6] ? (/day/i.test(m[6]) ? "day" : /hour/i.test(m[6]) ? "hour" : "year") : lo >= 10_000 ? "year" : null;
+    if (!period || hi < lo || (period === "year" && lo < 10_000)) continue;
+    return { salaryMin: lo, salaryMax: hi, currency: CURRENCY[m[1]], salaryPeriod: period };
+  }
+  return null;
 }
 
 // In the UK, or remote from it: a location naming one of `places`, or remote with no other country or
 // one of `regions`. A location this cannot place ("Remote (US)", "Berlin") is left out, and so is an
 // American town that shares a British name ("Cambridge, MA", "New York, NY") unless the UK is named too.
-const US = /,\s*(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b|\bnew york\b|\b(united states|usa|u\.s\.)\b/i;
+const US_STATE = /,\s*(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/;
+const US_NAME = /\bnew york\b|\b(united states|usa|u\.s\.)\b/i;
 const UK = /\b(UK|U\.K\.|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|London)\b/i;
 function wanted(location: string, remote = false) {
-  if (US.test(location)) return UK.test(location.replace(/\bnew london\b/gi, ""));
+  if (US_STATE.test(location) || US_NAME.test(location)) return UK.test(location.replace(/\bnew london\b/gi, ""));
   if (places.test(location)) return true;
   if (!(remote || /remote/i.test(location))) return false;
   const rest = location.replace(/remote|hybrid|[(),;/|-]/gi, " ").trim();

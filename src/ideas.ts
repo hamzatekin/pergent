@@ -159,10 +159,15 @@ export async function saveSortOutput(runId: string, output: unknown, dir: string
   const { task = RADAR, refs, problems: known } = JSON.parse(await readFile(join(dir, "sort.json"), "utf8")) as { task?: string; refs: Record<string, string>; problems: number[] };
   const existing = new Set(known);
   const categories = categoriesOf(config);
-  const opened = out.problems.filter((p) => p?.key && p.name?.trim());
-  const used = new Set(out.posts.map((p) => p?.problem));
-  const kept = opened.filter((p) => used.has(p.key));
-  const index = new Map(kept.map((p, i) => [p.key, -(i + 1)]));
+  const used = new Set(out.posts.filter((p) => p?.ref && refs[p.ref]).map((p) => String(p.problem ?? "").trim()).filter(Boolean));
+  const seenKeys = new Set<string>();
+  const kept = out.problems.filter((p) => {
+    const key = String(p?.key ?? "").trim();
+    if (!key || !p?.name?.trim() || !used.has(key) || seenKeys.has(key)) return false;
+    seenKeys.add(key);
+    return true;
+  });
+  const index = new Map(kept.map((p, i) => [String(p.key).trim(), -(i + 1)]));
 
   const found = new Map<string, Mention>();
   for (const p of out.posts) {

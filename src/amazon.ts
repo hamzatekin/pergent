@@ -142,9 +142,7 @@ export async function searchAmazon(input: { q: string; force?: boolean }): Promi
       const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: "application/json" } });
       const body = await res.text();
       if (!res.ok) {
-        const result = empty(messageFor(res.status, body), seconds(started));
-        remember(key, result);
-        return result;
+        return empty(messageFor(res.status, body), seconds(started));
       }
       let data: unknown;
       try {
@@ -171,7 +169,9 @@ export async function searchAmazon(input: { q: string; force?: boolean }): Promi
       const why = err instanceof Error ? (err.name === "TimeoutError" ? `no answer in ${TIMEOUT_MS / 1000}s` : err.message) : "unknown error";
       return empty(`ScraperAPI could not be reached: ${why}.`, seconds(started));
     }
-  })().finally(() => inflight.delete(key));
+  })().finally(() => {
+    if (inflight.get(key) === job) inflight.delete(key);
+  });
 
   inflight.set(key, job);
   return job;

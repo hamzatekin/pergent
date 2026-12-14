@@ -203,7 +203,7 @@ function Foot({ story }: { story: NewsStory }) {
           {story.sourceHost} ↗
         </a>
       )}
-      {story.save && <SaveToNotes place={story.save} className="np-save" />}
+      {story.save && <SaveToNotes key={story.save} place={story.save} className="np-save" />}
       {story.mute && (
         <a className="np-mute" href={story.mute} rel="nofollow">
           Never show

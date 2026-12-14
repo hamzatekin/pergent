@@ -76,7 +76,7 @@ const NAMES = [
     .map(([name, a]) => [name.replace(/, City of$/, "").replace(/ BRMA$/, ""), a.region === "London" ? "London" : name] as const),
   ...Object.entries(ALIASES),
 ].sort(([a], [b]) => b.length - a.length);
-const PATTERNS = NAMES.map(([word, name]) => [new RegExp(`(^|[^\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}])`, "u"), word, name] as const);
+const PATTERNS = NAMES.map(([word, name]) => [new RegExp(`(^|[^\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}])`, "iu"), word, name] as const);
 
 /** The first UK place an advert's location names, with its one-bed rent; null when it names none. */
 export function placeOf(location: string): Place | null {

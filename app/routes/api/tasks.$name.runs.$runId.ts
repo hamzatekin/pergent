@@ -8,10 +8,11 @@ export const Route = createFileRoute("/api/tasks/$name/runs/$runId")({
   server: {
     handlers: {
       GET: async ({ params }) => {
-        const run = (await canRead(params.name)) ? readRun(params.name, params.runId) : null;
+        const access = await canRead(params.name);
+        const run = access ? readRun(params.name, params.runId) : null;
         if (!run) return Response.json({ error: "not found" }, { status: 404 });
         markRead();
-        return Response.json(run);
+        return Response.json(run, access === "private" ? { headers: { "cache-control": "private, no-store" } } : undefined);
       },
     },
   },

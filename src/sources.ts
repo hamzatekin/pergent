@@ -66,7 +66,7 @@ async function xGroups(task: string, cfg: any): Promise<SourceGroup[]> {
     for (const list of (cfg.lists ?? []) as { file?: string; url?: string; categories?: string[] }[]) {
       if (list.file) {
         // The committed list: its accounts by category, in the config's category order.
-        const body = await readFile(join(TASKS_DIR, task, list.file), "utf8").then(JSON.parse, () => null);
+        const body = await readFile(join(TASKS_DIR, task, list.file), "utf8").then((t) => JSON.parse(t)).catch(() => null);
         if (!body) continue;
         const titles = new Map<string, string>((body.categories ?? []).map((c: { id: string; title?: string }) => [c.id, c.title ?? c.id]));
         const ids: string[] = list.categories ?? [...titles.keys()];
@@ -166,7 +166,7 @@ function collectGroups(cfg: any): SourceGroup[] {
 // The job tracker's sources (scripts/collect-jobs.ts, under jobs-collect's own "collect"), for the
 // weekly paper, whose own before only counts what that task collected.
 async function jobGroups(): Promise<SourceGroup[]> {
-  const cfg = await readFile(join(TASKS_DIR, "jobs-collect", "task.json"), "utf8").then((t) => JSON.parse(t).collect, () => null);
+  const cfg = await readFile(join(TASKS_DIR, "jobs-collect", "task.json"), "utf8").then((t) => JSON.parse(t).collect).catch(() => null);
   if (!cfg) return [];
   const BOARD: Record<string, (slug: string) => string> = {
     greenhouse: (s) => `https://job-boards.greenhouse.io/${s}`,

@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { firstJobSeen, getRun, jobsSince, openJobs, type JobRow } from "#src/db.ts";
 import { FAMILIES, FAMILY_LABEL, FRONT_SIDE, familyOf, hasSkill, median, notDeveloper, shortlist, sponsorNote, sponsorOf, sponsorWords as words, yearlyGbp, type Family, type Sponsor } from "#src/jobs.ts";
-import { renderMarkdown } from "#src/paper.ts";
+import { isHttp, renderMarkdown } from "#src/paper.ts";
 import { HOME, RENTS_MONTH, worthAtHome } from "#src/pay.ts";
 import { listRuns } from "#src/runner.ts";
 import { PASSWORD, loggedIn } from "./admin.ts";
@@ -336,7 +336,7 @@ function jobsNote(runId?: string): JobsNote | undefined {
     runId: run.runId,
     day: formatDay(run.startedAt, "Europe/London"),
     lead: section.lead?.trim() ? renderMarkdown(section.lead) : undefined,
-    stories: (section.stories ?? []).map((s) => ({ headline: s.headline, html: renderMarkdown(s.body), source: s.source })),
+    stories: (section.stories ?? []).map((s) => ({ headline: s.headline, html: renderMarkdown(s.body), source: s.source && isHttp(s.source) ? s.source : undefined })),
     older: runs[i + 1]?.runId,
     newer: i > 0 ? runs[i - 1].runId : undefined,
   };

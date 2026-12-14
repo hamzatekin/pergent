@@ -23,13 +23,16 @@ function host(url: string) {
   }
 }
 
-async function head(url: string): Promise<string> {
+async function head(url: string): Promise<{ html: string; url: string }> {
   const res = await fetch(url, {
     headers: { "user-agent": "Mozilla/5.0 (compatible; pergent; +link preview)", accept: "text/html" },
     redirect: "follow",
     signal: AbortSignal.timeout(8_000),
   });
-  if (!res.ok || !res.body || !(res.headers.get("content-type") ?? "").includes("html")) return "";
+  if (!res.ok || !res.body || !(res.headers.get("content-type") ?? "").includes("html")) {
+    await res.body?.cancel().catch(() => {});
+    return { html: "", url: res.url || url };
+  }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let html = "";
@@ -40,7 +43,7 @@ async function head(url: string): Promise<string> {
     if (/<\/head>/i.test(html)) break;
   }
   reader.cancel().catch(() => {});
-  return html;
+  return { html, url: res.url || url };
 }
 
 // The first og:image or twitter:image meta tag, attributes in either order, resolved against the page.
@@ -59,7 +62,7 @@ function previewImage(html: string, page: string): string | undefined {
 
 export async function addPreviewImages(paper: Paper, dir: string): Promise<void> {
   const file = join(dir, "images.json");
-  const images: Record<string, string> = await readFile(file, "utf8").then(JSON.parse, () => ({}));
+  const images: Record<string, string> = await readFile(file, "utf8").then((t) => JSON.parse(t)).catch(() => ({}));
   const sources = [...new Set(paper.sections.flatMap((s) => s.stories.map((st) => st.source ?? "")))]
     .filter((src) => /^https?:\/\//.test(src) && !images[src] && !SKIP.test(host(src)))
     .slice(0, MAX_STORIES);
@@ -69,7 +72,7 @@ export async function addPreviewImages(paper: Paper, dir: string): Promise<void>
     Array.from({ length: CONCURRENCY }, async () => {
       while (next < sources.length) {
         const src = sources[next++];
-        const image = await head(src).then((html) => previewImage(html, src), () => undefined);
+        const image = await head(src).then(({ html, url }) => previewImage(html, url), () => undefined);
         if (image) {
           images[src] = image;
           found++;

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { listRuns, listTasks, loadTask, readRun, runDir, type RunMeta } from "#src/runner.ts";
 import { listMutes } from "#src/db.ts";
 import { suggestions } from "#src/mute.ts";
+import { isHttp } from "#src/paper.ts";
 import { isRunning, isWaiting, schedulerStatus } from "#src/scheduler.ts";
 import { PASSWORD, loggedIn } from "./admin.ts";
 import { ago, formatDate } from "./format.ts";
@@ -141,7 +142,10 @@ export const getRunDetail = createServerFn({ method: "GET" })
     const meta = all.find((r) => r.runId === runId);
     if (!meta) throw notFound();
     const dir = runDir(task, runId);
-    const files = (await readdir(dir).catch(() => [] as string[])).sort();
+    const files = (await readdir(dir, { withFileTypes: true }).catch(() => []))
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+      .sort();
     const text = (file: string) => readFile(join(dir, file), "utf8").catch(() => "");
     const timezone = await loadTask(task).then((t) => t.config.timezone, () => undefined);
     const [before, stderr, log] = await Promise.all([text("before.log"), text("stderr.log"), text("log.jsonl")]);
@@ -187,7 +191,7 @@ export const getMutePage = createServerFn({ method: "GET" })
     if (data.runId) {
       const found = readRun(task, data.runId)?.paper.sections[Number(data.section)]?.stories[Number(data.story)];
       if (!found) throw notFound();
-      story = { headline: found.headline, source: found.source, picks: suggestions(found) };
+      story = { headline: found.headline, source: found.source && isHttp(found.source) ? found.source : undefined, picks: suggestions(found) };
     }
     return { task, story, back: data.runId ? `/read/${task}/${data.runId}` : `/read/${task}`, muted: listMutes(task) };
   });

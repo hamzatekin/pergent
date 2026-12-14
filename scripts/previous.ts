@@ -47,8 +47,8 @@ for (const { startedAt, paper } of papers) {
       count++;
     }
   }
-  if (out.length + block.length + 1 > maxChars) break;
-  out += `${block}\n`;
+  if (kept && out.length + block.length + 1 > maxChars) break;
+  out += `${block.length + 1 > maxChars ? block.slice(0, maxChars - 1) : block}\n`;
   kept++;
   stories += count;
 }

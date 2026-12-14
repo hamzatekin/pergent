@@ -79,16 +79,25 @@ export const PAPER_SCHEMA = {
   },
 } as const;
 
+const optStr = (v: unknown) => v === undefined || typeof v === "string";
+
 // A light check that structured output has the shape above; the model side is held to the schema,
 // this catches a missing or foreign object before it is stored.
 export function parsePaper(value: unknown): Paper | null {
   if (!value || typeof value !== "object" || !Array.isArray((value as Paper).sections)) return null;
   const paper = value as Paper;
+  if (!optStr(paper.title)) return null;
+  let stories = 0;
   for (const section of paper.sections) {
     if (!section || typeof section !== "object" || !Array.isArray(section.stories)) return null;
-    for (const story of section.stories) if (typeof story?.headline !== "string" || typeof story.body !== "string") return null;
+    if (!optStr(section.heading) || !optStr(section.lead)) return null;
+    for (const story of section.stories) {
+      if (typeof story?.headline !== "string" || typeof story.body !== "string") return null;
+      if (!optStr(story.context) || !optStr(story.source) || !optStr(story.kicker) || !optStr(story.display) || !optStr(story.spot)) return null;
+      stories++;
+    }
   }
-  return paper;
+  return stories > 0 ? paper : null;
 }
 
 // Bare URLs on their own line (how the prompts ask for sources) render as a small "host ↗" chip

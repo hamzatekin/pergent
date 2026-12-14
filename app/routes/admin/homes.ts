@@ -29,7 +29,7 @@ export const Route = createFileRoute("/admin/homes")({
         if (!hideHomes(TASK, [id, ...copies], action === "hide")) return wantsJson ? Response.json({ ok: false }, { status: 404 }) : new Response("no such listing", { status: 404 });
         if (wantsJson) return Response.json({ ok: true });
         const back = String(form.get("back") ?? "");
-        return seeOther(/^\/homes(\?|$)/.test(back) ? back : "/homes");
+        return seeOther(/^\/homes(\?[!-~]*)?$/.test(back) ? back : "/homes");
       },
     },
   },

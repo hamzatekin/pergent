@@ -84,10 +84,15 @@ export function IssueView({ data }: { data: IssuePage }) {
       <article className="issue">
         <h2 className="masthead">{issue.title}</h2>
         <p className="issue-byline">
-          {feed.name} · {issue.day} ·{" "}
-          <a href={issue.url} target="_blank" rel="noreferrer">
-            Original ↗
-          </a>
+          {feed.name} · {issue.day}
+          {issue.url && (
+            <>
+              {" · "}
+              <a href={issue.url} target="_blank" rel="noreferrer">
+                Original ↗
+              </a>
+            </>
+          )}
         </p>
         <div className="prose issue-body" dangerouslySetInnerHTML={{ __html: issue.html }} />
       </article>

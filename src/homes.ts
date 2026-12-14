@@ -177,21 +177,41 @@ export function tokensOf(b: Buffer, mediaType: string): number {
   return Math.ceil((w * s * (h * s)) / 750);
 }
 
-// An image's width and height from a PNG's, GIF's or JPEG's header; null for anything else.
+// An image's width and height from a PNG's, GIF's, JPEG's or WebP's header; null for anything else.
 export function imageSize(b: Buffer, mediaType: string): [number, number] | null {
   let size: [number, number] | null = null;
   if (mediaType === "image/png" && b.length >= 24) size = [b.readUInt32BE(16), b.readUInt32BE(20)];
   else if (mediaType === "image/gif" && b.length >= 10) size = [b.readUInt16LE(6), b.readUInt16LE(8)];
-  else if (mediaType === "image/jpeg") {
+  else if (mediaType === "image/webp" && b.length >= 30) {
+    const chunk = b.subarray(12, 16).toString("latin1");
+    if (chunk === "VP8 " && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) {
+      size = [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+    } else if (chunk === "VP8L" && b[20] === 0x2f) {
+      const bits = b.readUInt32LE(21);
+      size = [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
+    } else if (chunk === "VP8X") {
+      size = [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+    }
+  } else if (mediaType === "image/jpeg") {
     // The first start-of-frame marker (C0 to CF, less C4, C8 and CC) holds the height, then the width.
-    for (let i = 2; i + 9 < b.length; ) {
+    for (let i = 2; i + 1 < b.length; ) {
       if (b[i] !== 0xff) break;
+      while (i + 1 < b.length && b[i + 1] === 0xff) i++;
+      if (i + 1 >= b.length) break;
       const m = b[i + 1];
+      if (m === 0xd9 || m === 0xda) break; // EOI or SOS (scan data)
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) {
+        i += 2; // standalone marker with no length field
+        continue;
+      }
       if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-        size = [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+        if (i + 9 <= b.length) size = [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
         break;
       }
-      i += 2 + b.readUInt16BE(i + 2);
+      if (i + 4 > b.length) break;
+      const len = b.readUInt16BE(i + 2);
+      if (len < 2) break;
+      i += 2 + len;
     }
   }
   return size;
@@ -499,14 +519,14 @@ export function message(h: HomeRow, was: number | null, x: Context): string {
     [escapeHtml(vsArea(h, x.medians) ?? ""), 0],
     [escapeHtml(depositOver(h) ?? ""), 0],
     [escapeHtml(h.address), 0],
-    [commuteTimes(h.commute, places).map((t) => t.text).join(" · "), 0],
+    [escapeHtml(commuteTimes(h.commute, places).map((t) => t.text).join(" · ")), 0],
     [h.crime ? `Crime ${escapeHtml(crimeText(h.crime))}` : "", 0],
     [r.fitWhy ? `<i>${escapeHtml(r.fitWhy)}</i>` : "", 0],
     // The photos' note is on the page; the rooms, heating and problems are what a message needs.
     [h.photos?.photos ? escapeHtml(`${photosText(h.photos, false)}${flagged ? ` (${String(flagged.points).replace("-", "−")} on the score)` : ""}`) : "", 0],
     [parts ? escapeHtml(scoreParts(parts, true)) : "", 1],
     [x.now ? escapeHtml(vsNow(h, x.now, places) ?? "") : "", 2],
-    [facts.join(" · "), 4],
+    [escapeHtml(facts.join(" · ")), 4],
     [escapeHtml(onMarket(h)), 3],
     ...(x.dupes.get(h.id) ?? []).map((c): [string, number] => [`${c.sure ? "Also" : "Maybe also"} listed by ${escapeHtml(c.home.agent)} at ${pounds(c.home.pricePcm)}`, 0]),
     [[h.agent, h.details?.phone ?? h.phone].filter(Boolean).map((x) => escapeHtml(x!)).join(" · "), 0],

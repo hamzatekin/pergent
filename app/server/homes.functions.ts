@@ -340,7 +340,7 @@ export const getHomesPage = createServerFn({ method: "GET" })
       folded: chosen.length - shown.length,
       now: now ? nowLine(now, places) : null,
       homes: (data.more ? shown : shown.slice(0, LIMIT)).map((h) => item(h, context, alsoOf.get(h.id) ?? [], scored.get(h.id) ?? null)),
-      areas: [...byArea].map(([a, n]) => ({ area: a, count: n })).sort((a, b) => Number(a.area.slice(2)) - Number(b.area.slice(2))),
+      areas: [...byArea].map(([a, n]) => ({ area: a, count: n })).sort((a, b) => a.area.localeCompare(b.area, "en", { numeric: true })),
       counts: { beds: count(["0", "1", "2", "3"], bedsOf), epc: count(["good", "unknown", "poor"], epcOf) },
       lastRun: lastSeen && ago(lastSeen),
       swept: swept ? ago(swept) : undefined,

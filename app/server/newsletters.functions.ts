@@ -2,6 +2,7 @@ import { notFound, redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { getIssue, issueFeeds, listIssues } from "#src/db.ts";
+import { isHttp } from "#src/paper.ts";
 import { listTasks, loadTask } from "#src/runner.ts";
 import { PASSWORD, loggedIn } from "./admin.ts";
 import { formatDay } from "./format.ts";
@@ -66,8 +67,8 @@ export const getIssuePage = createServerFn({ method: "GET" })
     return {
       nav: sidebar,
       feed,
-      issue: { ...item(issue), url: issue.url, html: issue.html },
-      newer: siblings[index - 1]?.id,
-      older: siblings[index + 1]?.id,
+      issue: { ...item(issue), url: isHttp(issue.url) ? issue.url : "", html: issue.html },
+      newer: index > 0 ? siblings[index - 1]?.id : undefined,
+      older: index >= 0 ? siblings[index + 1]?.id : undefined,
     };
   });

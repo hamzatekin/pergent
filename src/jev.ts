@@ -24,6 +24,7 @@ async function ask(texts: string[], kinds: Record<string, string>, about: string
       signal: AbortSignal.timeout(60_000),
     });
     if ((res.status === 429 || res.status === 529) && attempt < 2) {
+      await res.body?.cancel().catch(() => {});
       await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
       continue;
     }

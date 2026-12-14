@@ -39,9 +39,14 @@ function unescapeHtml(s: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (m, n) => {
+      const cp = Number(n);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (m, n) => {
+      const cp = parseInt(n, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
     .replace(/&amp;/g, "&");
 }
 
@@ -61,7 +66,16 @@ function resolveLink(url: string): Promise<string> {
   let p = resolved.get(url);
   if (!p) {
     p = fetch(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
-      .then((res) => res.headers.get("location") || url)
+      .then((res) => {
+        const loc = res.headers.get("location");
+        if (!loc) return url;
+        try {
+          const target = new URL(loc, url);
+          return target.protocol === "http:" || target.protocol === "https:" ? target.toString() : url;
+        } catch {
+          return url;
+        }
+      })
       .catch(() => url);
     resolved.set(url, p);
   }
@@ -123,8 +137,11 @@ async function cleanHtml(html: string): Promise<string> {
 // opening and closing tags of its kind.
 const VOID = new Set(["img", "br", "hr", "input", "meta", "link", "source", "wbr", "area", "col"]);
 function elementAt(html: string, start: number): string {
-  const name = html.slice(start + 1).match(/^[a-zA-Z]+/)![0];
-  if (VOID.has(name.toLowerCase())) return html.slice(start, html.indexOf(">", start) + 1);
+  const name = html.slice(start + 1).match(/^[a-zA-Z][a-zA-Z0-9]*/)?.[0];
+  if (!name) return "";
+  const closeGt = html.indexOf(">", start);
+  const openTag = closeGt < 0 ? html.slice(start) : html.slice(start, closeGt + 1);
+  if (VOID.has(name.toLowerCase()) || openTag.endsWith("/>")) return openTag;
   const re = new RegExp(`<(/?)${name}\\b[^>]*>`, "gi");
   re.lastIndex = start;
   let depth = 0;
@@ -134,21 +151,22 @@ function elementAt(html: string, start: number): string {
     if (depth === 0) return html.slice(start, re.lastIndex);
     m = re.exec(html);
   }
-  return html.slice(start);
+  return openTag;
 }
 
 // The element with this id (a beehiiv post page is ~700KB, the issue itself a small part of it).
 function element(html: string, id: string): string {
-  const start = html.search(new RegExp(`<[a-z]+[^>]*\\sid="${id}"`));
+  const start = html.search(new RegExp(`<[a-zA-Z][a-zA-Z0-9]*[^>]*\\sid="${id}"`));
   return start < 0 ? "" : elementAt(html, start);
 }
 
 // Emails hide a preview line and tracking markers with display:none; they are not part of the issue.
 function withoutHidden(html: string): string {
-  const hidden = /<[a-zA-Z]+\b[^>]*style="[^"]*display:\s*none[^>]*>/gi;
+  const hidden = /<[a-zA-Z][a-zA-Z0-9]*\b[^>]*style="[^"]*display:\s*none[^>]*>/gi;
   let m = hidden.exec(html);
   while (m) {
-    html = html.slice(0, m.index) + html.slice(m.index + elementAt(html, m.index).length);
+    const cut = elementAt(html, m.index).length || m[0].length;
+    html = html.slice(0, m.index) + html.slice(m.index + cut);
     hidden.lastIndex = m.index;
     m = hidden.exec(html);
   }
@@ -159,9 +177,10 @@ async function htmlToText(html: string): Promise<string> {
   const links: Promise<string>[] = [];
   const text = html
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, inner) => {
+    .replace(/<a\s[^>]*href=(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/a>/gi, (_, dq, sq, inner) => {
       const label = inner.replace(/<[^>]+>/g, "").trim();
       if (!label) return "";
+      const href = unescapeHtml(dq ?? sq);
       links.push(resolveLink(href));
       return `${label} (\u0000${links.length - 1}\u0000)`;
     })

@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Paper, Story } from "./paper.ts";
+import { canonical, type Paper, type Story } from "./paper.ts";
 
 // Scores every story of a finished paper by how much it matters to the reader, with Jev (TypeSafe's
 // System One model: typed questions in, calibrated scores out, https://docs.typesafe.ai). The reader is
@@ -41,29 +41,37 @@ async function inputs(dir: string): Promise<string[][]> {
   return Promise.all(names.map(async (f) => (await readFile(join(dir, f), "utf8")).split("\n")));
 }
 
+function blockAt(lines: string[], i: number): string {
+  let start = i;
+  while (start > 0 && !/^(- |#)/.test(lines[start]) && lines[start - 1].trim() !== "" && !/^#/.test(lines[start - 1])) start--;
+  let end = i + 1;
+  while (end < lines.length && lines[end].trim() !== "" && !/^(- |#)/.test(lines[end])) end++;
+  const heads: string[] = [];
+  for (let j = start - 1, need = new Set(["##", "###"]); j >= 0 && need.size; j--) {
+    const h = lines[j].match(/^(#{2,3}) /)?.[1];
+    if (h && need.has(h)) {
+      heads.unshift(lines[j]);
+      need.delete(h);
+      if (h === "##") break;
+    }
+  }
+  return [...heads, ...lines.slice(start, end)].join("\n").slice(0, EXCERPT_CHARS);
+}
+
 // The block around the first line carrying the URL: up to the item's own "- " line or a blank line,
 // down to the next item, heading or blank line, plus the nearest "## " and "### " headings above
 // (the account group and handle in the tweet files).
 function excerpt(files: string[][], url: string): string {
-  const bare = url.replace(/[?#].*$/, "");
   for (const lines of files) {
     const at = lines.findIndex((l) => l.includes(url));
-    const i = at >= 0 ? at : lines.findIndex((l) => bare.length > 12 && l.includes(bare));
-    if (i < 0) continue;
-    let start = i;
-    while (start > 0 && !/^(- |#)/.test(lines[start]) && lines[start - 1].trim() !== "" && !/^#/.test(lines[start - 1])) start--;
-    let end = i + 1;
-    while (end < lines.length && lines[end].trim() !== "" && !/^(- |#)/.test(lines[end])) end++;
-    const heads: string[] = [];
-    for (let j = start - 1, need = new Set(["##", "###"]); j >= 0 && need.size; j--) {
-      const h = lines[j].match(/^(#{2,3}) /)?.[1];
-      if (h && need.has(h)) {
-        heads.unshift(lines[j]);
-        need.delete(h);
-        if (h === "##") break;
-      }
+    if (at >= 0) return blockAt(lines, at);
+  }
+  const clean = canonical(url);
+  if (clean !== url && clean.length > 12) {
+    for (const lines of files) {
+      const at = lines.findIndex((l) => l.includes(clean));
+      if (at >= 0) return blockAt(lines, at);
     }
-    return [...heads, ...lines.slice(start, end)].join("\n").slice(0, EXCERPT_CHARS);
   }
   return "";
 }
@@ -78,6 +86,7 @@ async function ask(state: object, apiKey: string): Promise<Response> {
     });
     // 429 rate limited, 529 overloaded: back off and try again, twice.
     if ((res.status === 429 || res.status === 529) && attempt < 2) {
+      await res.body?.cancel().catch(() => {});
       await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
       continue;
     }

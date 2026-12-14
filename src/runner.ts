@@ -82,7 +82,7 @@ export async function listTasks(): Promise<string[]> {
   const names = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
   const order = new Map(
     await Promise.all(
-      names.map(async (n) => [n, await readFile(join(TASKS_DIR, n, "task.json"), "utf8").then((t) => Number(JSON.parse(t).order ?? 0), () => 0)] as const),
+      names.map(async (n) => [n, await readFile(join(TASKS_DIR, n, "task.json"), "utf8").then((t) => Number(JSON.parse(t).order ?? 0)).catch(() => 0)] as const),
     ),
   );
   return names.sort((a, b) => order.get(a)! - order.get(b)!);
@@ -257,16 +257,26 @@ function runBefore(command: string, cwd: string, taskDir: string): Promise<boole
   return new Promise((done) => {
     const child = track(spawn("sh", ["-c", command], { cwd, env: { ...process.env, TASK_DIR: taskDir }, stdio: ["ignore", "pipe", "pipe"], detached: true }));
     const log = createWriteStream(join(cwd, "before.log"));
-    child.stdout.pipe(log);
-    child.stderr.pipe(log);
+    log.on("error", () => {});
+    child.stdout.pipe(log, { end: false });
+    child.stderr.pipe(log, { end: false });
+    let finished = false;
+    const finish = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (!log.writableEnded) log.end();
+      done(ok);
+    };
     const timer = setTimeout(() => {
-      log.write(`\ntimed out after ${BEFORE_TIMEOUT_MS / 60_000} minutes\n`);
+      if (!log.writableEnded) log.write(`\ntimed out after ${BEFORE_TIMEOUT_MS / 60_000} minutes\n`);
       stop(child);
     }, BEFORE_TIMEOUT_MS);
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      done(code === 0);
+    child.on("error", (err) => {
+      if (!log.writableEnded) log.write(`\nspawn failed: ${err.message}\n`);
+      finish(false);
     });
+    child.on("close", (code) => finish(code === 0));
   });
 }
 
@@ -329,7 +339,10 @@ export async function runTask(name: string): Promise<{ meta: RunMeta; dir: strin
     let ok = await oneAtATime(() => runBefore(config.before!, dir, join(TASKS_DIR, name)));
     // Newsletter issues as published (scripts/fetch-newsletters.ts) go to the Newsletters page whatever
     // becomes of the paper.
-    await readFile(join(dir, "issues.json"), "utf8").then((t) => saveIssues(name, runId, JSON.parse(t))).catch(() => {});
+    await readFile(join(dir, "issues.json"), "utf8").then((t) => saveIssues(name, runId, JSON.parse(t))).catch(async (err) => {
+      if (err?.code === "ENOENT") return;
+      await writeFile(join(dir, "save.log"), `issues.json not saved: ${err}\n`).catch(() => {});
+    });
     // Posts for the ideas radar (scripts/collect-posts.ts), likewise; a run whose posts could not be
     // saved failed, since they are what it is for.
     await readFile(join(dir, "posts.json"), "utf8").then((t) => savePosts(name, runId, JSON.parse(t))).catch(async (err) => {
@@ -365,102 +378,132 @@ export async function runTask(name: string): Promise<{ meta: RunMeta; dir: strin
     if (!go) return end(true, `${note}.\n`);
   }
 
-  // strict-mcp-config: ignore the user-level MCP servers; a task gets only what its own config names.
-  // setting-sources, empty: no user, project or local settings, and so no CLAUDE.md, which a run on a
-  // laptop otherwise picked up from the repo above its run directory (about 33k tokens on every
-  // request; it pushed a homes read past Haiku's 100k price step); the Docker image has none of them.
-  // json-schema: the paper comes back as structured output, held to the schema on the model's side.
-  const args = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--setting-sources=", "--json-schema", JSON.stringify(custom ? await custom.schema(config, name) : PAPER_SCHEMA)];
-  if (config.model) args.push("--model", config.model);
-  if (config.effort) args.push("--effort", config.effort);
-  if (parts) args.push("--input-format", "stream-json");
-  // --tools is what the model gets to see; --allowedTools only pre-approves, and on its own leaves the
-  // rest of the built-in set (Bash, Edit, ...) available wherever settings let them through.
-  // An empty list is `--tools ""`: no built-in tools at all, only the StructuredOutput that
-  // --json-schema adds.
-  const tools = (config.allowedTools ?? []).join(",");
-  args.push("--tools", tools);
-  if (tools) args.push("--allowedTools", tools);
-  // Claude Code's own system prompt is written for editing software and rides along on every turn.
-  args.push("--system-prompt", config.systemPrompt ?? SYSTEM_PROMPT);
+  let child: ChildProcess | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    // strict-mcp-config: ignore the user-level MCP servers; a task gets only what its own config names.
+    // setting-sources, empty: no user, project or local settings, and so no CLAUDE.md, which a run on a
+    // laptop otherwise picked up from the repo above its run directory (about 33k tokens on every
+    // request; it pushed a homes read past Haiku's 100k price step); the Docker image has none of them.
+    // json-schema: the paper comes back as structured output, held to the schema on the model's side.
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--setting-sources=", "--json-schema", JSON.stringify(custom ? await custom.schema(config, name) : PAPER_SCHEMA)];
+    if (config.model) args.push("--model", config.model);
+    if (config.effort) args.push("--effort", config.effort);
+    if (parts) args.push("--input-format", "stream-json");
+    // --tools is what the model gets to see; --allowedTools only pre-approves, and on its own leaves the
+    // rest of the built-in set (Bash, Edit, ...) available wherever settings let them through.
+    // An empty list is `--tools ""`: no built-in tools at all, only the StructuredOutput that
+    // --json-schema adds.
+    const tools = (config.allowedTools ?? []).join(",");
+    args.push("--tools", tools);
+    if (tools) args.push("--allowedTools", tools);
+    // Claude Code's own system prompt is written for editing software and rides along on every turn.
+    args.push("--system-prompt", config.systemPrompt ?? SYSTEM_PROMPT);
 
-  // No API key in the child env, so claude falls back to the subscription login.
-  const env = { ...process.env };
-  delete env.ANTHROPIC_API_KEY;
-  // The paper is one StructuredOutput call, and a reply past claude's output cap (32k tokens by
-  // default) is cut off mid-JSON and arrives as an empty object; a long Turkish paper got there.
-  if (config.maxOutputTokens) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(config.maxOutputTokens);
+    // No API key in the child env, so claude falls back to the subscription login.
+    const env = { ...process.env };
+    delete env.ANTHROPIC_API_KEY;
+    // The paper is one StructuredOutput call, and a reply past claude's output cap (32k tokens by
+    // default) is cut off mid-JSON and arrives as an empty object; a long Turkish paper got there.
+    if (config.maxOutputTokens) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(config.maxOutputTokens);
 
-  const child = track(spawn("claude", args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], detached: true }));
-  child.stdin.end(parts ? await withParts(dir, config.inputs ?? [], parts, prompt) : await withInputs(dir, config.inputs ?? [], prompt));
-  child.stderr.pipe(createWriteStream(join(dir, "stderr.log")));
+    const payload = parts ? await withParts(dir, config.inputs ?? [], parts, prompt) : await withInputs(dir, config.inputs ?? [], prompt);
+    const proc = track(spawn("claude", args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], detached: true }));
+    child = proc;
+    const stderr = createWriteStream(join(dir, "stderr.log"));
+    stderr.on("error", () => {});
+    const closed = new Promise<number | null>((done) => {
+      let settled = false;
+      const finish = (code: number | null) => {
+        if (settled) return;
+        settled = true;
+        done(code);
+      };
+      proc.on("error", (err) => {
+        if (!stderr.writableEnded) stderr.write(`spawn failed: ${err.message}\n`);
+        finish(null);
+      });
+      proc.on("close", finish);
+    });
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(payload);
+    proc.stderr.pipe(stderr);
 
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    stop(child);
-  }, (config.timeoutMinutes ?? 15) * 60_000);
+    let timedOut = false;
+    timer = setTimeout(() => {
+      timedOut = true;
+      stop(proc);
+    }, (config.timeoutMinutes ?? 15) * 60_000);
 
-  const log = createWriteStream(join(dir, "log.jsonl"));
-  let result: { result?: string; structured_output?: unknown; is_error?: boolean; total_cost_usd?: number; num_turns?: number } | undefined;
-  const spawnedAt = Date.now();
-  for await (const line of createInterface({ input: child.stdout })) {
-    // Each event gets `t`, seconds since claude started, so the dashboard can show where the time went.
-    const t = ((Date.now() - spawnedAt) / 1000).toFixed(1);
-    log.write((line.startsWith("{") ? `{"t":${t},${line.slice(1)}` : line) + "\n");
-    try {
-      const event = JSON.parse(line);
-      if (event.type === "result") result = event;
-    } catch {
-      // non-JSON line, already kept in the log
+    const log = createWriteStream(join(dir, "log.jsonl"));
+    log.on("error", () => {});
+    let result: { result?: string; structured_output?: unknown; is_error?: boolean; total_cost_usd?: number; num_turns?: number } | undefined;
+    const spawnedAt = Date.now();
+    for await (const line of createInterface({ input: proc.stdout })) {
+      // Each event gets `t`, seconds since claude started, so the dashboard can show where the time went.
+      const t = ((Date.now() - spawnedAt) / 1000).toFixed(1);
+      log.write((line.startsWith("{") ? `{"t":${t},${line.slice(1)}` : line) + "\n");
+      try {
+        const event = JSON.parse(line);
+        if (event.type === "result") result = event;
+      } catch {
+        // non-JSON line, already kept in the log
+      }
     }
-  }
-  log.end();
+    log.end();
 
-  const exitCode = await new Promise<number | null>((done) => child.on("close", done));
-  clearTimeout(timer);
+    const exitCode = await closed;
+    clearTimeout(timer);
+    timer = undefined;
+    child = undefined;
 
-  const finished = { exitCode, timedOut, costUsd: result?.total_cost_usd, turns: result?.num_turns };
-  if (custom) {
-    // Not a paper: the output is stored where it belongs (Output.save), output.json keeps it as it came
-    // and output.md is what save said about it.
-    if (result?.structured_output) await writeFile(join(dir, "output.json"), JSON.stringify(result.structured_output, null, 2));
-    const answered = exitCode === 0 && !timedOut && !!result && !result.is_error;
-    const saved = answered
-      ? await custom.save(runId, result!.structured_output, dir, config).catch(async (err) => {
-          await writeFile(join(dir, "save.log"), `${err instanceof Error ? err.stack : err}\n`);
-          return null;
-        })
-      : null;
-    const output = saved ?? result?.result ?? "";
+    const finished = { exitCode, timedOut, costUsd: result?.total_cost_usd, turns: result?.num_turns };
+    if (custom) {
+      // Not a paper: the output is stored where it belongs (Output.save), output.json keeps it as it came
+      // and output.md is what save said about it.
+      if (result?.structured_output) await writeFile(join(dir, "output.json"), JSON.stringify(result.structured_output, null, 2));
+      const answered = exitCode === 0 && !timedOut && !!result && !result.is_error;
+      const saved = answered
+        ? await custom.save(runId, result!.structured_output, dir, config).catch(async (err) => {
+            await writeFile(join(dir, "save.log"), `${err instanceof Error ? err.stack : err}\n`);
+            return null;
+          })
+        : null;
+      const output = saved ?? result?.result ?? "";
+      await writeFile(join(dir, "output.md"), output);
+      const meta: RunMeta = { ...running, finishedAt: new Date().toISOString(), status: saved !== null ? "ok" : "failed", ...finished };
+      await writeFile(join(dir, "meta.json"), JSON.stringify(meta, null, 2));
+      saveRun(meta, output);
+      return { meta, dir };
+    }
+
+    // The paper is the structured output; output.md is its markdown rendering, kept so a run stays
+    // readable with cat. A result without a valid paper (the model answered in text) is a failed run.
+    const paper = parsePaper(result?.structured_output);
+    if (paper && process.env.TYPESAFE_API_KEY && config.reader && config.rate !== false) {
+      await ratePaper(paper, dir, process.env.TYPESAFE_API_KEY, config.reader).catch((err) => writeFile(join(dir, "rate.log"), `failed: ${err}\n`));
+    }
+    const output = paper ? toMarkdown(paper, { contextLabel: config.contextLabel }) : (result?.result ?? "");
     await writeFile(join(dir, "output.md"), output);
-    const meta: RunMeta = { ...running, finishedAt: new Date().toISOString(), status: saved !== null ? "ok" : "failed", ...finished };
+    if (paper) await writeFile(join(dir, "output.json"), JSON.stringify(paper, null, 2));
+    const ok = exitCode === 0 && !timedOut && !!result && !result.is_error && !!paper;
+    const meta: RunMeta = {
+      ...running,
+      finishedAt: new Date().toISOString(),
+      status: ok ? "ok" : "failed",
+      ...finished,
+    };
     await writeFile(join(dir, "meta.json"), JSON.stringify(meta, null, 2));
-    saveRun(meta, output);
+    // The run directory keeps everything; the database gets what the API serves.
+    // Lead images for article sources (og:image), merged into images.json before it is read below.
+    if (paper) await addPreviewImages(paper, dir).catch((err) => writeFile(join(dir, "images.log"), `failed: ${err}\n`));
+    const images = await readFile(join(dir, "images.json"), "utf8").then((t) => JSON.parse(t)).catch(() => ({}));
+    saveRun(meta, output, images, paper);
     return { meta, dir };
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    if (child) stop(child);
+    await writeFile(join(dir, "stderr.log"), `\nrunner error: ${err instanceof Error ? (err.stack ?? err.message) : err}\n`, { flag: "a" }).catch(() => {});
+    return end(false, "");
   }
-
-  // The paper is the structured output; output.md is its markdown rendering, kept so a run stays
-  // readable with cat. A result without a valid paper (the model answered in text) is a failed run.
-  const paper = parsePaper(result?.structured_output);
-  if (paper && process.env.TYPESAFE_API_KEY && config.reader && config.rate !== false) {
-    await ratePaper(paper, dir, process.env.TYPESAFE_API_KEY, config.reader).catch((err) => writeFile(join(dir, "rate.log"), `failed: ${err}\n`));
-  }
-  const output = paper ? toMarkdown(paper, { contextLabel: config.contextLabel }) : (result?.result ?? "");
-  await writeFile(join(dir, "output.md"), output);
-  if (paper) await writeFile(join(dir, "output.json"), JSON.stringify(paper, null, 2));
-  const ok = exitCode === 0 && !timedOut && !!result && !result.is_error && !!paper;
-  const meta: RunMeta = {
-    ...running,
-    finishedAt: new Date().toISOString(),
-    status: ok ? "ok" : "failed",
-    ...finished,
-  };
-  await writeFile(join(dir, "meta.json"), JSON.stringify(meta, null, 2));
-  // The run directory keeps everything; the database gets what the API serves.
-  // Lead images for article sources (og:image), merged into images.json before it is read below.
-  if (paper) await addPreviewImages(paper, dir).catch((err) => writeFile(join(dir, "images.log"), `failed: ${err}\n`));
-  const images = await readFile(join(dir, "images.json"), "utf8").then(JSON.parse, () => ({}));
-  saveRun(meta, output, images, paper);
-  return { meta, dir };
 }

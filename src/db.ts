@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { RunMeta } from "./runner.ts";
-import type { Paper } from "./paper.ts";
+import { parsePaper, type Paper } from "./paper.ts";
 
 // The database is the index the API reads; each run directory stays the archive (log, stderr, inputs).
 // It lives under runs/ so it is on the same volume as the run directories. `paper` is the structured
@@ -161,9 +161,12 @@ let db: DatabaseSync | undefined;
 
 export function openDb(runsDir: string): DatabaseSync {
   if (db) return db;
-  db = new DatabaseSync(join(runsDir, "pergent.db"));
-  db.exec(`
-    PRAGMA journal_mode = WAL;
+  const opened = new DatabaseSync(join(runsDir, "pergent.db"), { timeout: 5000 });
+  db = opened;
+  try {
+    db.exec(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS runs (
       task        TEXT NOT NULL,
       run_id      TEXT NOT NULL,
@@ -370,10 +373,32 @@ export function openDb(runsDir: string): DatabaseSync {
   }
   // The rent a read was made at came after the first reads, which were all made at the rent they show.
   if (!homeColumns.some((c) => c.name === "read_pcm")) db.exec("UPDATE homes SET read_pcm = price_pcm WHERE read_at IS NOT NULL");
-  renameTasks(runsDir);
-  moveMutes();
-  importRuns(runsDir);
-  return db;
+    renameTasks(runsDir);
+    moveMutes();
+    importRuns(runsDir);
+    return db;
+  } catch (err) {
+    db = undefined;
+    opened.close();
+    throw err;
+  }
+}
+
+function tx<T>(fn: () => T): T {
+  const conn = use();
+  conn.exec("BEGIN");
+  try {
+    const out = fn();
+    conn.exec("COMMIT");
+    return out;
+  } catch (err) {
+    try {
+      conn.exec("ROLLBACK");
+    } catch {
+      // SQLite may have already rolled back on error; keep the original exception.
+    }
+    throw err;
+  }
 }
 
 function use(): DatabaseSync {
@@ -462,7 +487,9 @@ export function removeMute(task: string, phrase: string) {
 // An issue is kept once, by URL: a run that fetches one again (it was left for the next digest) changes nothing.
 export function saveIssues(task: string, runId: string, issues: NewIssue[]) {
   const insert = use().prepare("INSERT OR IGNORE INTO issues (url, feed, title, date, html, task, run_id) VALUES (?, ?, ?, ?, ?, ?, ?)");
-  for (const i of issues) insert.run(i.url, i.feed, i.title, i.date, i.html, task, runId);
+  tx(() => {
+    for (const i of issues) insert.run(i.url, i.feed, i.title, i.date, i.html, task, runId);
+  });
 }
 
 // A post is kept once, by id; nothing is ever deleted, since the radar's counts reach back to the first post.
@@ -657,9 +684,11 @@ export function saveCrimeMonth(area: string, month: string, crimes: Crime[]) {
 
 export function dropCrimeMonths(keep: string[]) {
   if (!keep.length) return;
-  use().prepare(`DELETE FROM crimes WHERE month NOT IN (${keep.map(() => "?").join(",")})`).run(...keep);
-  const months = JSON.parse(getState("crime-months") ?? "[]") as string[];
-  setState("crime-months", JSON.stringify(months.filter((m) => keep.includes(m))));
+  tx(() => {
+    use().prepare(`DELETE FROM crimes WHERE month NOT IN (${keep.map(() => "?").join(",")})`).run(...keep);
+    const months = JSON.parse(getState("crime-months") ?? "[]") as string[];
+    setState("crime-months", JSON.stringify(months.filter((m) => keep.includes(m))));
+  });
 }
 
 export function loadCrimes(): { category: string; lat: number; lng: number }[] {
@@ -921,7 +950,7 @@ export function savePhotoChecks(checks: Map<string, PhotoCheck>) {
 export function hideHomes(task: string, ids: string[], hidden: boolean): number {
   const update = use().prepare("UPDATE homes SET hidden_at = ? WHERE task = ? AND id = ?");
   const at = hidden ? new Date().toISOString() : null;
-  return ids.reduce((n, id) => n + Number(update.run(at, task, id).changes), 0);
+  return tx(() => ids.reduce((n, id) => n + Number(update.run(at, task, id).changes), 0));
 }
 
 export function saveHomeReads(runId: string, reads: Map<string, HomeRead>) {
@@ -1344,9 +1373,16 @@ function importRuns(runsDir: string) {
       const dir = join(runsDir, task.name, runId);
       const metaText = read(join(dir, "meta.json"));
       if (!metaText) continue;
-      const imagesText = read(join(dir, "images.json"));
-      const paperText = read(join(dir, "output.json"));
-      saveRun({ ...JSON.parse(metaText), task: task.name }, read(join(dir, "output.md")), imagesText ? JSON.parse(imagesText) : {}, paperText ? JSON.parse(paperText) : null);
+      try {
+        const meta = { ...JSON.parse(metaText), task: task.name };
+        const imagesText = read(join(dir, "images.json"));
+        const paperText = read(join(dir, "output.json"));
+        const images = imagesText ? JSON.parse(imagesText) : {};
+        const paper = paperText ? parsePaper(JSON.parse(paperText)) : null;
+        saveRun(meta, read(join(dir, "output.md")), images, paper);
+      } catch (err) {
+        console.error(`importRuns: skipped ${task.name}/${runId}: ${err instanceof Error ? err.message : err}`);
+      }
     }
   }
 }

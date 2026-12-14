@@ -23,9 +23,15 @@ db.close();
 
 const DAY = 86_400_000;
 const now = Date.now();
-const newest = Math.max(0, ...all.map((j) => Date.parse(j.lastSeen)));
+let newest = 0;
+let firstSeen = all.length ? Infinity : now;
+for (const j of all) {
+  const last = Date.parse(j.lastSeen);
+  if (last > newest) newest = last;
+  const first = Date.parse(j.firstSeen);
+  if (first < firstSeen) firstSeen = first;
+}
 const isOpen = (j: JobRow) => Date.parse(j.lastSeen) >= newest - 1.5 * DAY;
-const firstSeen = Math.min(...all.map((j) => Date.parse(j.firstSeen)));
 const open = all.filter(isOpen);
 const thisWeek = all.filter((j) => Date.parse(j.firstSeen) >= now - 7 * DAY);
 const lastWeek = all.filter((j) => Date.parse(j.firstSeen) >= now - 14 * DAY && Date.parse(j.firstSeen) < now - 7 * DAY);

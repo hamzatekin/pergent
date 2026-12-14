@@ -92,8 +92,14 @@ function decode(s: string) {
     .replace(/&#0?39;|&#x27;|&apos;/g, "'")
     .replace(/&nbsp;/g, " ")
     .replace(/&pound;/g, "£")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (m, n) => {
+      const cp = Number(n);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (m, n) => {
+      const cp = parseInt(n, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
     .replace(/&amp;/g, "&");
 }
 
@@ -129,7 +135,9 @@ async function searchPage(params: Record<string, string | number | undefined>, i
   const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   const results = m && JSON.parse(m[1]).props?.pageProps?.searchResults;
   if (!results?.properties) throw new Error("no search results in the page");
-  return { total: Number(String(results.resultCount).replace(/,/g, "")), properties: results.properties as Result[] };
+  const total = Number(String(results.resultCount).replace(/,/g, ""));
+  if (!Number.isFinite(total)) throw new Error(`unparseable resultCount: ${results.resultCount}`);
+  return { total, properties: results.properties as Result[] };
 }
 
 const PER_MONTH: Record<string, number> = { monthly: 1, weekly: 52 / 12, daily: 365 / 12, quarterly: 1 / 3, yearly: 1 / 12 };
@@ -164,6 +172,7 @@ function add(results: Result[]): number {
   let fresh = 0;
   for (const r of results) {
     const l = listing(r);
+    if (!Number.isFinite(l.pricePcm) || l.pricePcm <= 0) continue;
     if (skipTypes.has(l.type)) {
       skipped.add(l.id);
       continue;
@@ -335,7 +344,8 @@ async function openrentSearch(term: string, km: number): Promise<OpenRentResult[
   const columns = COLUMNS.map((name) => {
     const m = html.match(new RegExp(`var ${name} = \\[([\\s\\S]*?)\\];`));
     if (!m) throw new Error(`no ${name} in the search page`);
-    return m[1].split(",").map((v) => v.trim().replace(/^'|'$/g, "")).filter((v) => v !== "");
+    const body = m[1].trim().replace(/,\s*$/, "");
+    return body ? body.split(",").map((v) => v.trim().replace(/^'|'$/g, "")) : [];
   });
   const n = columns[0].length;
   if (columns.some((c) => c.length !== n)) throw new Error("the search page's arrays are not all the same length");
@@ -441,7 +451,10 @@ async function openrentRun(fetched: Record<string, HomeDetails>) {
     return;
   }
   const maxPrice = Number(search.maxPrice ?? Infinity);
-  const wanted = results.filter((r) => r.islivelistBool === "1" && r.isshared === "0" && r.nonStudents !== "0" && Number(r.prices) <= maxPrice);
+  const wanted = results.filter((r) => {
+    const price = Number(r.prices);
+    return r.islivelistBool === "1" && r.isshared === "0" && r.nonStudents !== "0" && Number.isFinite(price) && price > 0 && price <= maxPrice;
+  });
   const pages: OpenRentResult[] = [];
   let repriced = 0;
   for (const r of wanted) {

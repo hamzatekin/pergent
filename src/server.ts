@@ -22,6 +22,11 @@ const site: { fetch: (request: Request) => Promise<Response> } = (await import(p
 
 const app = new Hono();
 
+app.use(async (c, next) => {
+  await next();
+  c.header("x-content-type-options", "nosniff");
+});
+
 // Liveness endpoint for the container health check.
 app.get("/healthz", (c) => c.text("ok"));
 
@@ -32,10 +37,6 @@ app.use("/assets/*", async (c, next) => {
 });
 // serveStatic resolves relative to the cwd.
 app.use(serveStatic({ root: relative(process.cwd(), join(DIST, "client")) || "." }));
-app.use(async (c, next) => {
-  await next();
-  c.header("x-content-type-options", "nosniff");
-});
 
 // Pages, the JSON API and the dashboard; the app sets its own CSP (app/start.ts).
 app.all("*", (c) => site.fetch(c.req.raw));

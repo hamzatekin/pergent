@@ -115,9 +115,10 @@ async function fetchRetrying(url: string): Promise<Response> {
 
 async function fetchRecent(handle: string): Promise<Status[]> {
   const out: Status[] = [];
+  const seen = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < 3; page++) {
-    const url = `https://api.fxtwitter.com/2/profile/${handle}/statuses${cursor ? `?cursor=${cursor}` : ""}`;
+    const url = `https://api.fxtwitter.com/2/profile/${encodeURIComponent(handle)}/statuses${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`;
     const res = await fetchRetrying(url);
     if (!res.ok) {
       // A later page failing still leaves the posts already fetched.
@@ -126,7 +127,12 @@ async function fetchRecent(handle: string): Promise<Status[]> {
     }
     const body = (await res.json()) as { results: Status[]; cursor?: { bottom?: string } };
     const results = body.results ?? [];
-    out.push(...results.filter((s) => s.created_timestamp >= since));
+    for (const s of results) {
+      if (s.created_timestamp >= since && !seen.has(s.id)) {
+        seen.add(s.id);
+        out.push(s);
+      }
+    }
     const oldest = results.at(-1);
     cursor = body.cursor?.bottom;
     if (!oldest || oldest.created_timestamp < since || !cursor) break;
@@ -139,7 +145,7 @@ const images: Record<string, string> = {};
 
 function toPosts(group: string, handle: string, statuses: Status[]): Post[] {
   // Drop replies to other people; keep self-replies (threads).
-  const kept = statuses.filter((s) => !s.replying_to || s.replying_to.screen_name.toLowerCase() === handle.toLowerCase());
+  const kept = statuses.filter((s) => !s.replying_to || s.replying_to.screen_name?.toLowerCase() === handle.toLowerCase());
   return kept
     .sort((a, b) => b.created_timestamp - a.created_timestamp)
     .map((s) => {

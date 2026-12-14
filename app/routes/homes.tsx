@@ -16,7 +16,7 @@ export const Route = createFileRoute("/homes")({
     view: search.view === "all" || search.view === "hidden" ? search.view : undefined,
     beds: oneOf(BEDS, search.beds),
     epc: oneOf(EPC, search.epc),
-    area: typeof search.area === "string" && /^NG\d{1,2}$/i.test(search.area) ? search.area.toUpperCase() : undefined,
+    area: typeof search.area === "string" && /^[A-Z]{1,2}\d[A-Z\d]?$/i.test(search.area) ? search.area.toUpperCase() : undefined,
     bills: flag(search.bills),
     fit: flag(search.fit),
     safer: flag(search.safer),

@@ -70,7 +70,7 @@ function StoryText({ story, labels }: { story: StoryView; labels: Labels }) {
               {story.sourceHost} ↗
             </a>
           )}
-          {story.save && <SaveToNotes place={story.save} className="save" />}
+          {story.save && <SaveToNotes key={story.save} place={story.save} className="save" />}
           {story.mute && (
             <a className="mute" href={story.mute} rel="nofollow">
               Never show
