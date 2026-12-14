@@ -22,6 +22,9 @@ const CACHE_MS = 15 * 60_000;
 const FIXED_LIMIT = 100;
 const AUCTION_LIMIT = 40;
 const AUCTION_HOURS = 24;
+// Used as condition ids: eBay's `conditions:{USED}` leaves out the refurbished grades (2000 to 2500), which a
+// second-hand buyer wants too, and keeps for parts or not working (7000), which they do not.
+const USED_IDS = "2000|2010|2020|2030|2500|3000|4000|5000|6000";
 
 export type EbayItem = {
   id: string;
@@ -65,6 +68,10 @@ export type EbaySearch = {
   error: string | null;
   /** eBay refused the keys or the rate (401, 403, 429): the ask stops asking. */
   refused: boolean;
+  /** When eBay answered (ms), so the page can say how old the prices are. */
+  at: number;
+  /** eBay answers a filter it does not know with a 200 and a warning, and searches without it. */
+  warning: string | null;
 };
 
 /** The Browse API is keyed, so the page has nothing to show until the reader adds a keyset. */
@@ -199,7 +206,7 @@ export async function searchEbay(p: { q: string; max: number | null; cond: "new"
   ];
   if (p.auctions) filter.push(`itemEndDate:[..${new Date(Date.now() + AUCTION_HOURS * 3_600_000).toISOString()}]`);
   if (p.max) filter.push(`price:[..${p.max}]`, "priceCurrency:GBP");
-  if (p.cond) filter.push(`conditions:{${p.cond === "new" ? "NEW" : "USED"}}`);
+  if (p.cond) filter.push(p.cond === "new" ? "conditions:{NEW}" : `conditionIds:{${USED_IDS}}`);
   try {
     const data = await call("/buy/browse/v1/item_summary/search", {
       q: p.q,
@@ -208,13 +215,14 @@ export async function searchEbay(p: { q: string; max: number | null; cond: "new"
       fieldgroups: "MATCHING_ITEMS,EXTENDED",
     });
     const items = (Array.isArray(data.itemSummaries) ? data.itemSummaries : []).map(itemOf).filter((i: EbayItem | null): i is EbayItem => i !== null);
-    const result: EbaySearch = { items, total: num(data.total) ?? items.length, error: null, refused: false };
+    const warned = Array.isArray(data.warnings) && data.warnings.length ? String(data.warnings[0]?.message ?? "eBay warned about the search") : null;
+    const result: EbaySearch = { items, total: num(data.total) ?? items.length, error: null, refused: false, at: Date.now(), warning: warned };
     for (const [k, v] of cache) if (Date.now() - v.at >= CACHE_MS) cache.delete(k);
     cache.set(key, { at: Date.now(), result });
     return result;
   } catch (e) {
     const why = e instanceof Error ? (e.name === "TimeoutError" ? `no answer in ${TIMEOUT_MS / 1000}s` : e.message) : String(e);
-    return { items: [], total: 0, error: why, refused: e instanceof EbayRefused };
+    return { items: [], total: 0, error: why, refused: e instanceof EbayRefused, at: Date.now(), warning: null };
   }
 }
 

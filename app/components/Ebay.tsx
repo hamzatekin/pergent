@@ -17,8 +17,16 @@ const STEPS: EbayAsk["step"][] = ["planning", "searching", "judging", "opening",
 function ebaySearchUrl(q: string, max: number | null, cond: string | null): string {
   const params = new URLSearchParams({ _nkw: q, LH_PrefLoc: "1" });
   if (max) params.set("_udhi", String(max));
-  if (cond) params.set("LH_ItemCondition", cond === "new" ? "1000" : "3000");
+  // Used is the refurbished grades and used, as the finder's own search (USED_IDS in src/ebay.ts).
+  if (cond) params.set("LH_ItemCondition", cond === "new" ? "1000|1500" : "2000|2010|2020|2030|2500|3000|4000|5000|6000");
   return `https://www.ebay.co.uk/sch/i.html?${params}`;
+}
+
+// The top bar's count: "5 best of 32, 3 auctions", or only the auctions when no Buy It Now fits.
+function headline(a: EbayAsk): string {
+  const auctions = a.auctions.length ? `${a.auctions.length} auction${a.auctions.length === 1 ? "" : "s"}` : "";
+  if (!a.items.length) return auctions || "Nothing fits";
+  return `${Math.min(TOP, a.items.length)} best of ${a.items.length}${auctions ? `, ${auctions}` : ""}`;
 }
 
 // The eBay finder: what the reader wants in their own words, a form posting to /admin/ebay, which starts
@@ -64,7 +72,7 @@ export function EbayBoard({ data }: { data: EbayPage }) {
         <span className="crumb-task ebay-name">eBay</span>
       </h1>
       <span className="note">
-        {asked ? (asked.ended ? `${Math.min(TOP, asked.items.length)} best of ${asked.items.length}${asked.auctions.length ? `, ${asked.auctions.length} auctions` : ""}` : "Working…") : "Describe what you want"}
+        {asked ? (asked.ended ? headline(asked) : "Working…") : "Describe what you want"}
       </span>
     </>
   );
@@ -95,7 +103,7 @@ export function EbayBoard({ data }: { data: EbayPage }) {
             />
           </label>
           <div className="vinted-ask-foot">
-            <span className="note">About a minute: three model calls and up to 21 requests to eBay.</span>
+            <span className="note">About a minute: up to four model calls and 29 requests to eBay.</span>
             <button className="btn primary" type="submit" disabled={busy || running}>
               {running ? "Working…" : busy ? "Starting…" : "Find it"}
             </button>
@@ -158,7 +166,7 @@ function AskView({ asked: a }: { asked: EbayAsk }) {
           <p className="note feed-note">
             {a.seen} listings from {plan?.queries.length ?? 0} searches; the model read {a.read === a.seen ? "them all" : `the first ${a.read}`} and
             kept {a.picked}, then read the pages of {a.opened} and dropped {a.dropped} · {a.took}s · ${a.costUsd.toFixed(3)}.
-            Prices include postage to Nottingham where the seller gives it.
+            Prices include postage to Nottingham where the seller gives it{a.asOf ? `, as eBay showed them at ${a.asOf}` : ""}.
           </p>
           {top.length > 0 ? (
             <ol className="vinted ebay-top">

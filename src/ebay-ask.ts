@@ -4,10 +4,11 @@
 // and at the end reads the details of the best ten (specifics, the seller's note, the description) to
 // catch the wrong model, a missing part or a fault the title hid. Code does the rest: the searches (Buy It
 // Now, and auctions ending within a day, from UK sellers), opening the best ten Buy It Now and the best
-// three auctions with getItem, and the value score, which weighs the fit, the condition, the seller's
-// feedback, the returns and the product's rating against the price with postage. Auctions are a list of
-// their own (the reader's call): a current bid is not what the item will sell for, so it is never set
-// against a Buy It Now price. Three Haiku calls; an ask runs in the background and the page polls it.
+// three auctions with getItem (and any that move up into the first five after that), and the value score,
+// which weighs the fit, the condition, the seller's feedback, the returns and the product's rating against
+// the price with postage. Auctions are a list of their own (the reader's call): a current bid is not what
+// the item will sell for, so it is never set against a Buy It Now price. Three or four Haiku calls; an ask
+// runs in the background and the page polls it.
 // An ask starts only from the page's form, a POST (app/routes/admin/ebay.ts): opening /ebay?ask= reads it,
 // so a link or an image pointing there cannot spend the reader's model usage. Built after the Vinted ask
 // (src/vinted-ask.ts), whose queue this copies rather than shares, so neither waits on the other.
@@ -66,6 +67,9 @@ export type EbayAsk = {
   dropped: number;
   costUsd: number;
   took: number;
+  /** When eBay gave the oldest of the searches (a search is reused for 15 minutes), as HH:MM in London:
+   * eBay's licence asks an app to say how much older than the site its listings are. */
+  asOf: string | null;
   at: string;
   /** When it finished, done or failed (ms), for how long it is kept. */
   ended: number;
@@ -85,7 +89,7 @@ const PLAN_SCHEMA = {
     want: {
       type: "string",
       description:
-        "One or two sentences on what a good buy is, written about the item rather than the person (no 'the shopper', no 'you'): what it is, what must be true of it (the model, size, compatibility, what it must come with), what it is for, and what to avoid. The page shows it, and the judge of the listings reads it.",
+        "One or two sentences on what a good buy is, written about the item rather than the person (no 'the shopper', no 'you'): what it is, what the request says must be true of it, what it is for, and what to avoid. The page shows it, and the judge of the listings reads it.",
     },
     queries: {
       type: "array",
@@ -99,7 +103,7 @@ const PLAN_SCHEMA = {
     condition: {
       type: "string",
       enum: ["any", "new", "used"],
-      description: '"new" only when they asked for new, "used" only when they asked for used or second-hand, else "any".',
+      description: '"new" only when they asked for new, "used" only when they asked for used, second-hand or refurbished, else "any".',
     },
   },
   required: ["want", "queries", "maxPrice", "condition"],
@@ -162,15 +166,16 @@ const request = (ask: string) => `What the shopper wants, in their own words:
 ${ask}
 </request>`;
 
+const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 const money = (n: number) => (Number.isInteger(n) ? `£${n}` : `£${n.toFixed(2)}`);
 
 async function planOf(ask: string): Promise<{ plan: EbayPlan; costUsd: number }> {
   const prompt = `${request(ask)}
 
 Plan a search of eBay UK for it.
-- queries: the item itself by the words sellers put in their titles (the exact model when they named one), and the close alternatives they would be just as happy with; a brand or two known for exactly this only when it helps. Never a search for an accessory or part unless that is what they want. eBay matches every word against the title, so short and plain beats clever, and a word too many finds nothing.
+- queries: the item itself by the words sellers put in their titles (the exact model when they named one), and the close alternatives they would be just as happy with; a brand or two known for exactly this only when it helps. The first is the item's plain name. A feature, a use or what it must come with never goes in a query (no "warm light", "for reading", "with charger"): want carries those and every listing is checked against it. Never a search for an accessory or part unless that is what they want. eBay matches every word against the title, so short and plain beats clever, and a word too many finds nothing.
 - maxPrice and condition are eBay's own filters: only what the request says.
-- want: what a good buy is, from everything the request says, the use as well as the item. Only what the request says or plainly means: do not narrow it to a model, edition or generation they did not name.`;
+- want: what a good buy is, from everything the request says, the use as well as the item. Only what the request says or plainly means, and nothing it does not: no model, edition or generation they did not name, and no accessory, cable, box or condition they did not ask for. What it must come with stays in the request's own words ("its charger", not what you think that is).`;
   const { output, costUsd } = await askClaude<{ want: string; queries: string[]; maxPrice: number; condition: string }>({
     model: MODEL,
     effort: "low",
@@ -225,7 +230,7 @@ The listings they found, one a line: ref | title | condition | price | Buy It No
 ${items.map((item, n) => line(`r${n + 1}`, item)).join("\n")}
 </listings>
 
-Pick the listings that could be what they want and rate each one's fit: 5 exactly what they asked for, 4 a good fit, 3 would do. Leave out everything else: another product or model, a part or accessory for it when they want the thing itself (or the thing when they want the part), a bundle or job lot unless they asked for one, an item sold for parts or not working unless they asked for that, an empty box, a manual or a photo of it, and anything the request rules out.
+Pick the listings that could be what they want and rate each one's fit: 5 exactly what they asked for, 4 a good fit, 3 would do (what they asked for with a shortfall they might accept: older, worn, an extra missing). Never pick one that is another model or product than the one they named, or one whose title or model shows it lacks a feature or size the request asks for. What it comes with is checked on its page afterwards: do not leave one out because its title does not say. Leave out everything else: another product or model, a part or accessory for it when they want the thing itself (or the thing when they want the part), a bundle or job lot unless they asked for one, an item sold for parts or not working unless they asked for that, an empty box, a manual or a photo of it, and anything the request rules out. Something it must come with is what the item is normally sold with: a device whose charger is a cable has its charger when the cable is there.
 Judge from the title, the condition and eBay's line. Do not weigh the price, the postage or the seller: those are weighed against your fit afterwards.
 At most ${MAX_PICKS} picks, best first, each with why: at most 12 words.`;
   const { output, costUsd } = await askClaude<{ picks: { ref: string; fit: number; why: string }[] }>({
@@ -260,11 +265,11 @@ What makes a good buy, as the search plan read it: ${plan.want}
 These listings looked like the best buys from their titles. Here is what each one's page says: the item's specifics, the seller's note on the condition and the start of the description.
 ${blocks.join("\n\n")}
 
-For every listing, rate its fit again with the details read: 5 exactly what they asked for, 4 a good fit, 3 would do, 2 or 1 not what they asked for after all (the wrong model or size, a part missing that they need, a fault, not working, or something the request rules out). Then a note of at most 15 words: the one thing to know before buying it, or what makes it a 1 or 2.
+For every listing, rate its fit again with the details read: 5 exactly what they asked for, 4 a good fit, 3 would do, 2 or 1 not what they asked for after all (the wrong model or size, a part missing that they need, a fault, not working, or something the request rules out). A feature they asked for is missing only when the page says so or the model is one you know for certain lacks it; the first read picked these for having it. Something it must come with is what the item is normally sold with: a device whose charger is a cable has its charger when the cable is there. Then a note of at most 15 words: the one thing to know before buying it, or what makes it a 1 or 2. The page shows each note on its own, so never name another listing or its ref.
 Do not weigh the price, the postage or the seller: those are weighed afterwards.`;
   const { output, costUsd } = await askClaude<{ checks: { ref: string; fit: number; note: string }[] }>({
     model: MODEL,
-    effort: "low",
+    effort: "medium",
     system: SYSTEM,
     prompt,
     schema: CHECK_SCHEMA,
@@ -298,11 +303,14 @@ async function run(state: Job): Promise<void> {
   const lists: EbayItem[][] = [];
   const notes: string[] = [];
   let refused = false;
+  let oldest = Number.POSITIVE_INFINITY;
   search: for (const [n, q] of plan.queries.entries()) {
     for (const auctions of [false, true]) {
       state.progress = `Searching eBay for "${q}"${auctions ? ", auctions ending today" : ""} (${n + 1} of ${plan.queries.length})`;
       const r = await searchEbay({ q, max: plan.max, cond: plan.cond, auctions, force: state.force });
       lists.push(r.items);
+      if (!r.error) oldest = Math.min(oldest, r.at);
+      if (r.warning) notes.push(`eBay left part of the search for "${q}" out: ${r.warning}`);
       if (r.error) notes.push(`The search for "${q}"${auctions ? " (auctions)" : ""} ${r.refused ? "was refused" : "failed"}: ${r.error}`);
       if (r.refused) {
         refused = true;
@@ -311,6 +319,7 @@ async function run(state: Job): Promise<void> {
     }
   }
   state.note = notes.join(" ") || null;
+  state.asOf = Number.isFinite(oldest) ? clock.format(oldest) : null;
   // In turns, each search's listings in its own order, so a cut at MAX_LISTINGS takes from every search.
   const merged: EbayItem[] = [];
   const seen = new Set<string>();
@@ -318,7 +327,11 @@ async function run(state: Job): Promise<void> {
     for (const l of lists) {
       const item = l[n];
       if (!item || seen.has(item.id)) continue;
+      // A seller listing the same thing several times shows once: the same title, seller and price.
+      const twin = `${item.title.toLowerCase()}|${item.seller.name}|${item.price}`;
+      if (seen.has(twin)) continue;
       seen.add(item.id);
+      seen.add(twin);
       // A copy: the searches' listings sit in their 15-minute cache, and these are opened and scored.
       merged.push({ ...item, seller: { ...item.seller }, reasons: [], flags: [] });
     }
@@ -341,20 +354,36 @@ async function run(state: Job): Promise<void> {
   state.picked = items.length;
 
   // The best few of each list opened, four at a time, for their returns, rating and details; then the model
-  // reads the details and rates each again. One that will not open keeps its search result and is not
-  // checked. Every pick is judged for its reasons and flags; only Buy It Now is ranked by the score.
-  for (const item of items) judge(item, FIT[item.fit]);
-  const best = [
-    ...items.filter((i) => !i.auction).sort((a, b) => b.score - a.score).slice(0, DEEP),
-    ...items.filter((i) => i.auction).sort(byBid).slice(0, AUCTIONS),
-  ];
-  const opened: { item: EbayPick; facts: string }[] = [];
-  if (!refused) {
+  // reads the details and rates each again, and one it rates under 3 is dropped. One that will not open keeps
+  // its search result and is not checked. What a page says can move a listing down (no returns, a fault) and
+  // let one not opened into the first five, so up to two more rounds open those: the five and the three
+  // auctions the page leads with are ones whose page was read, unless eBay stops the opening.
+  const rank = () => {
+    for (const item of items) judge(item, FIT[item.fit]);
+    const fixed = items.filter((i) => !i.auction);
+    const median = medianTotal(fixed);
+    const top = Math.max(...fixed.map((i) => i.score), 0);
+    for (const item of fixed) {
+      item.score = top ? Math.round((item.score / top) * 100) : 0;
+      const total = item.price + (item.postage ?? 0);
+      if (median && total < median * 0.8) item.reasons.push(`${money(Math.round(median - total))} under the middle price`);
+    }
+    // Buy It Now by value alone; auctions by fit, then the lowest bid with postage.
+    return { fixed: fixed.sort((a, b) => b.score - a.score || b.fit - a.fit), auctions: items.filter((i) => i.auction).sort(byBid) };
+  };
+  let ranked = rank();
+  const tried = new Set<EbayPick>();
+  let next = [...ranked.fixed.slice(0, DEEP), ...ranked.auctions.slice(0, AUCTIONS)];
+  for (let round = 0; round < 3 && next.length && !refused; round++) {
     state.step = "opening";
-    state.progress = `Opening the best ${best.length} listings for returns, ratings and details`;
-    for (let n = 0; n < best.length && !refused; n += 4) {
+    state.progress = round
+      ? `Opening ${next.length} more that moved up into the best`
+      : `Opening the best ${next.length} listings for returns, ratings and details`;
+    const opened: { item: EbayPick; facts: string }[] = [];
+    for (let n = 0; n < next.length && !refused; n += 4) {
       await Promise.all(
-        best.slice(n, n + 4).map(async (item) => {
+        next.slice(n, n + 4).map(async (item) => {
+          tried.add(item);
           try {
             opened.push({ item, facts: await detail(item) });
           } catch (e) {
@@ -366,38 +395,30 @@ async function run(state: Job): Promise<void> {
         }),
       );
     }
-    state.opened = opened.length;
-  }
-  if (opened.length) {
-    state.step = "checking";
-    state.progress = `Reading the details of the ${opened.length} best against what you asked for`;
-    const checked = await checkAll(state.ask, plan, opened);
-    state.costUsd += checked.costUsd;
-    const drop = new Set<EbayPick>();
-    for (const [n, c] of checked.checks) {
-      const { item } = opened[n];
-      if (c.fit < 3) drop.add(item);
-      else item.fit = c.fit;
-      item.note = c.note || null;
+    state.opened += opened.length;
+    if (opened.length) {
+      state.step = "checking";
+      state.progress = `Reading the details of ${round ? `${opened.length} more` : `the ${opened.length} best`} against what you asked for`;
+      const checked = await checkAll(state.ask, plan, opened);
+      state.costUsd += checked.costUsd;
+      const drop = new Set<EbayPick>();
+      for (const [n, c] of checked.checks) {
+        const { item } = opened[n];
+        if (c.fit < 3) drop.add(item);
+        else item.fit = c.fit;
+        item.note = c.note || null;
+      }
+      state.dropped += drop.size;
+      items = items.filter((i) => !drop.has(i));
+      if (!items.length) throw new Error("On a closer look none of the listings fit what you asked for. Try saying it another way.");
     }
-    state.dropped = drop.size;
-    items = items.filter((i) => !drop.has(i));
-    if (!items.length) throw new Error("On a closer look none of the listings fit what you asked for. Try saying it another way.");
+    ranked = rank();
+    next = [...ranked.fixed.slice(0, TOP), ...ranked.auctions.slice(0, AUCTIONS)].filter((i) => !tried.has(i));
   }
 
-  for (const item of items) judge(item, FIT[item.fit]);
-  const fixed = items.filter((i) => !i.auction);
-  const median = medianTotal(fixed);
-  const top = Math.max(...fixed.map((i) => i.score), 0);
-  for (const item of fixed) {
-    item.score = top ? Math.round((item.score / top) * 100) : 0;
-    const total = item.price + (item.postage ?? 0);
-    if (median && total < median * 0.8) item.reasons.push(`${money(Math.round(median - total))} under the middle price`);
-  }
-  // Buy It Now by value alone. The best ten by the first score were opened, so the five best are almost
-  // always ones whose page was read; one the check dropped can let in one that was not, which has no note.
-  state.items = fixed.sort((a, b) => b.score - a.score || b.fit - a.fit);
-  state.auctions = items.filter((i) => i.auction).map((i) => ({ ...i, score: 0 })).sort(byBid);
+  state.items = ranked.fixed;
+  // Not scored for value: a bid is not a price.
+  state.auctions = ranked.auctions.map((i) => ({ ...i, score: 0 }));
   state.took = Math.round((Date.now() - started) / 1000);
   state.ended = Date.now();
   state.step = "done";
@@ -405,7 +426,7 @@ async function run(state: Job): Promise<void> {
 }
 
 // Asks by their text, kept KEEP_MS after they finish, and run one at a time in the process: each is three
-// claude processes and up to 21 eBay calls, beside whatever task runs the scheduler has going.
+// to four claude processes and up to 29 eBay calls, beside whatever task runs the scheduler has going.
 const asks = new Map<string, Job>();
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -455,6 +476,7 @@ export function startAsk(text: string, again: boolean): void {
     dropped: 0,
     costUsd: 0,
     took: 0,
+    asOf: null,
     at: new Date().toISOString(),
     ended: 0,
     error: null,
