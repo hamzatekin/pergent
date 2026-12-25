@@ -21,6 +21,21 @@ const CACHE_MS = 15 * 60_000;
 
 // The men's catalogue's size ids (catalog[]=5), read off Vinted's own size filter.
 export const SIZE_IDS: Record<string, number> = { XS: 206, S: 207, M: 208, L: 209, XL: 210, XXL: 211, XXXL: 212 };
+// Trousers and jeans are sized by waist ("W32" on the card) and footwear by UK size ("9", "9.5"). Vinted's
+// pages do not carry the filter's ids, so these were found by asking the catalogue for an id and reading
+// the sizes that came back (2026-12-25): waists run in ones from W26 to W34 and in twos from W36 (W27, W28,
+// W30, W32, W34, W38 and W42 were checked, the rest lie between them), shoes in halves from 5 to 13 (6, 8,
+// 9.5, 10 and 12 checked).
+const WAIST_IDS: Record<string, number> = { W36: 1643, W38: 1644, W40: 1645, W42: 1646 };
+for (let w = 26; w <= 34; w++) WAIST_IDS[`W${w}`] = 1608 + w;
+
+/** Vinted's filter id for a size as the card shows it: "M", "W32" or a UK shoe size, "9.5". Null for any other. */
+export function sizeId(size: string | null | undefined): number | null {
+  if (!size) return null;
+  if (SIZE_IDS[size] || WAIST_IDS[size]) return SIZE_IDS[size] ?? WAIST_IDS[size];
+  const shoe = /^\d{1,2}(\.5)?$/.test(size) ? Number(size) : 0;
+  return shoe >= 5 && shoe <= 13 ? 768 + shoe * 2 : null;
+}
 // The condition filter's ids: new covers both kinds of new, and near_new is new or very good.
 const CONDITION_IDS: Record<string, number[]> = { new: [6, 1], near_new: [6, 1, 2], very_good: [2], good: [3], satisfactory: [4] };
 
@@ -45,6 +60,8 @@ export type VintedParams = {
   deep?: number;
   /** Catalogue pages per sort order, 1 to 4. */
   pages?: number;
+  /** 1 reads only the relevance order, for a search that is one of many (an outfit's pieces); else both. */
+  orders?: 1 | 2;
   /** Ignore the cache and ask Vinted again. */
   force?: boolean;
 };
@@ -67,6 +84,10 @@ export type VintedItem = {
   feedback: number | null;
   reputation: number | null;
   reserved: boolean;
+  /** Sold, or taken down, when its page was last opened; null while it is for sale or never opened. */
+  gone: "sold" | "removed" | null;
+  /** The price before the seller changed it, when its page gave another than the card did. */
+  was: number | null;
   description: string;
   pitToPit: string | null;
   reasons: string[];
@@ -105,6 +126,9 @@ export class VintedBlocked extends Error {
   }
 }
 
+/** A page Vinted no longer has (404, 410): a listing its seller took down. */
+export class VintedGone extends Error {}
+
 // One request at a time, GAP_MS apart, whatever asks: two searches opened together wait their turn.
 let nextAt = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -134,6 +158,7 @@ async function get(url: string): Promise<string> {
     if (res.status === 403 || res.status === 429) {
       throw new VintedBlocked(res.status, `Vinted answered ${res.status} (${res.status === 429 ? "too many requests" : "forbidden"})`);
     }
+    if (res.status === 404 || res.status === 410) throw new VintedGone(`Vinted answered ${res.status}`);
     if (!res.ok) throw new Error(`Vinted answered ${res.status}`);
     const body = await res.text();
     // A catalogue challenge page comes back as 200 with no cards in it. Only the catalogue is checked:
@@ -206,6 +231,8 @@ function listing(card: Card): VintedItem | null {
     feedback: null,
     reputation: null,
     reserved: false,
+    gone: null,
+    was: null,
     description: "",
     pitToPit: null,
     reasons: [],
@@ -217,16 +244,34 @@ function listing(card: Card): VintedItem | null {
 
 // The listing's own page: description (JSON-LD), colour, seller name and feedback, reserved, and any
 // measurements the description gives. A failure here leaves the card as it was rather than failing the
-// search: the card's price and condition are still true.
+// search: the card's price and condition are still true. It is also how a kept listing is checked later
+// (the ask's availability check): a sold one still has its page, with is_closed true and no JSON-LD, one
+// its seller took down answers 404, and a changed price is in the JSON-LD's offer.
 export async function detail(item: VintedItem): Promise<VintedItem> {
-  const html = await get(item.url);
+  let html: string;
+  try {
+    html = await get(item.url);
+  } catch (e) {
+    if (!(e instanceof VintedGone)) throw e;
+    item.gone = "removed";
+    return item;
+  }
+  item.gone = /\\"is_closed\\":true/.test(html) ? "sold" : null;
+  item.reserved = false;
   const ld = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1];
   if (ld) {
     try {
-      const j = JSON.parse(ld) as { description?: string; color?: string; offers?: { availability?: string } };
+      const j = JSON.parse(ld) as { description?: string; color?: string; offers?: { availability?: string; price?: number | string } };
       item.description = decode(j.description ?? "").trim().slice(0, 1200);
       item.colour = j.color?.trim() || null;
       item.reserved = (j.offers?.availability ?? "").includes("OutOfStock");
+      // Buyer protection is 5% and 70p (a £25 card says £26.95), so the second figure moves with the first.
+      const price = Number(j.offers?.price);
+      if (price > 0 && price !== item.price) {
+        item.was = item.was ?? item.price;
+        item.incl = Math.round((item.incl + (price - item.price) * 1.05) * 100) / 100;
+        item.price = price;
+      }
     } catch {
       // A malformed block is not worth failing the listing for.
     }
@@ -316,6 +361,9 @@ const SIZE_WORDS: Record<string, string> = {
   xxl: "XXL",
   xxxl: "XXXL",
 };
+// Whether a card's size is the one asked for: "M" is "M" and "M / 38", never "XL" for "L" or "9.5" for "9".
+const sameSize = (label: string, size: string) => label.toUpperCase().startsWith(size) && !/^[\w.]/.test(label.slice(size.length));
+
 function labelled(text: string, size: string): string | null {
   const m = /label+ed?\s+(?:a\s+)?(?:size\s+)?(extra small|extra large|small|medium|large|XS|S|M|L|XL|XXL|XXXL)\b/i.exec(text);
   if (!m) return null;
@@ -353,7 +401,7 @@ export function judge(item: VintedItem, size: string | null, q: string, fit?: nu
   const lab = labelled(item.description, item.size);
   const cond = CONDITION_SCORE[item.condition] ?? 0.75;
   const seller = sellerFactor(item.feedback, item.reputation);
-  const sizeFit = size && !item.size.toUpperCase().startsWith(size) ? 0.9 : lab ? 0.92 : 1;
+  const sizeFit = size && !sameSize(item.size, size) ? 0.9 : lab ? 0.92 : 1;
   const quality = cond * matFactor * (defects.length ? 0.5 : 1) * seller * sizeFit * (fit ?? relevance(item, q));
   const value = quality / (item.price + 8) ** 0.55;
 
@@ -373,6 +421,7 @@ export function judge(item: VintedItem, size: string | null, q: string, fit?: nu
   if (item.deep && item.description && defects.length === 0) reasons.push("no flaws in the description");
   if (item.pitToPit) reasons.push(`${item.pitToPit} pit-to-pit`);
   if (item.favs >= 5) reasons.push(`${item.favs} saves`);
+  if (item.was && item.was > item.price) reasons.push(`was £${item.was}`);
 
   const flags: string[] = [];
   if (defects.length) flags.push(`description says ${defects.slice(0, 3).join(", ")}`);
@@ -381,6 +430,7 @@ export function judge(item: VintedItem, size: string | null, q: string, fit?: nu
   if (item.reputation !== null && item.reputation < 0.9 && item.feedback) flags.push(`seller reputation ${Math.round(item.reputation * 100)}%`);
   if (/runs (small|large|big)/i.test(item.description)) flags.push(item.description.match(/runs (small|large|big)/i)![0]);
   if (item.reserved) flags.push("reserved");
+  if (item.gone) flags.push(item.gone === "sold" ? "sold" : "taken down");
 
   item.reasons = reasons;
   item.flags = flags;
@@ -422,7 +472,7 @@ function remember(key: string, result: VintedSearch) {
 }
 
 function keyOf(p: VintedParams): string {
-  return JSON.stringify([p.q?.trim(), p.size ?? null, p.max ?? null, p.cond ?? null, p.kind ?? null, p.deep ?? 6, p.pages ?? 2]);
+  return JSON.stringify([p.q?.trim(), p.size ?? null, p.max ?? null, p.cond ?? null, p.kind ?? null, p.deep ?? 6, p.pages ?? 2, p.orders ?? 2]);
 }
 
 function catalogueUrl(p: VintedParams, page: number, order: string): string {
@@ -433,7 +483,8 @@ function catalogueUrl(p: VintedParams, page: number, order: string): string {
     `order=${order}`,
     "currency=GBP",
   ];
-  if (p.size && SIZE_IDS[p.size]) parts.push(`size_ids=${SIZE_IDS[p.size]}`);
+  const size = sizeId(p.size);
+  if (size) parts.push(`size_ids[]=${size}`);
   if (p.max) parts.push(`price_to=${p.max}`);
   if (p.cond && CONDITION_IDS[p.cond]) for (const id of CONDITION_IDS[p.cond]) parts.push(`status_ids[]=${id}`);
   return `${BASE}/catalog?${parts.join("&")}`;
@@ -443,12 +494,13 @@ export async function searchVinted(input: VintedParams): Promise<VintedSearch> {
   const q = (input.q ?? "").trim().slice(0, 120);
   const p: VintedParams = {
     q,
-    size: input.size && SIZE_IDS[input.size] ? input.size : undefined,
+    size: sizeId(input.size) ? input.size : undefined,
     max: input.max && input.max > 0 ? Math.min(input.max, 1000) : undefined,
     cond: input.cond && CONDITION_IDS[input.cond] ? input.cond : undefined,
     kind: input.kind && input.kind !== "any" && input.kind in KINDS ? input.kind : undefined,
     deep: Math.max(0, Math.min(input.deep ?? 6, 12)),
     pages: Math.max(1, Math.min(input.pages ?? 2, 4)),
+    orders: input.orders === 1 ? 1 : 2,
     force: input.force,
   };
   const key = keyOf(p);
@@ -490,7 +542,7 @@ export async function searchVinted(input: VintedParams): Promise<VintedSearch> {
 
     // Relevance first, then the newest page: a value search wants the good old listings and a fresh one
     // wants what just went up. Both go through Vinted's own filters, so this is 2 to 8 requests.
-    const orders = ["relevance", "newest_first"];
+    const orders = ["relevance", "newest_first"].slice(0, p.orders);
     try {
       for (const order of orders) {
         for (let page = 1; page <= (p.pages ?? 2); page++) {

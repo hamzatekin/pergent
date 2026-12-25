@@ -1397,6 +1397,273 @@ a.chip:active {
   @apply text-muted;
 }
 
+/* The Vinted ask's other parts. My sizes: the reader's usual sizes, folded like the keyword form, three
+   selects and a line of what they always want. The questions the model asks back: each one's options a
+   row of pills to pick one from (a radio under each, so it posts as a plain form). Earlier asks: the asks
+   kept, a line each. */
+.vinted-sizes > form {
+  @apply grid grid-cols-3 items-end gap-2.5 rounded-xl bg-surface p-3 shadow-border sm:grid-cols-[repeat(3,minmax(0,0.6fr))_minmax(0,2fr)_auto];
+}
+.vinted-sizes-note {
+  @apply col-span-3 sm:col-span-1;
+}
+.vinted-sizes,
+.vinted-recent {
+  @apply mb-3;
+}
+.vinted-foot {
+  @apply mt-6 text-[12.5px] text-pretty;
+}
+.vinted-said {
+  @apply text-[12.5px];
+}
+.vinted-questions {
+  @apply mb-3 flex flex-col gap-4 rounded-xl bg-surface p-3 shadow-border;
+}
+.vinted-question {
+  @apply min-w-0;
+}
+.vinted-question legend {
+  @apply mb-2 text-[13.5px] font-medium text-ink text-pretty;
+}
+.vinted-question .vinted-input {
+  @apply mt-2 max-w-md;
+}
+.vinted-options {
+  @apply flex flex-wrap gap-1.5;
+}
+.vinted-option {
+  @apply relative cursor-pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.vinted-option input {
+  @apply absolute inset-0 size-full cursor-pointer opacity-0;
+}
+.vinted-option span {
+  @apply inline-flex min-h-8 items-center rounded-full bg-surface px-3 py-1 text-[13px] text-soft shadow-border transition-[background-color,color,box-shadow,scale] duration-150 ease-out;
+}
+.vinted-option:hover span {
+  @apply text-ink shadow-border-hover;
+}
+.vinted-option:active span {
+  scale: 0.96;
+}
+.vinted-option input:checked + span {
+  @apply bg-ink text-white;
+}
+.vinted-option input:focus-visible + span {
+  @apply ring-3 ring-accent/30;
+}
+.vinted-questions-foot {
+  @apply flex flex-row-reverse items-center justify-start gap-2;
+}
+.vinted-pieces > summary {
+  @apply w-fit cursor-pointer select-none text-[12.5px] text-muted hover:text-ink;
+}
+.vinted-pieces > .vinted-plan-line,
+.vinted-pieces > .vinted-want {
+  @apply mt-2;
+}
+.vinted-piece-name {
+  @apply mr-1 text-[12.5px] font-medium text-ink;
+}
+.vinted-recent-list {
+  @apply overflow-hidden rounded-xl bg-surface shadow-border;
+}
+.vinted-recent-list li {
+  @apply border-b border-line last:border-0;
+}
+.vinted-recent-list a {
+  @apply flex flex-col gap-0.5 px-3.5 py-2.5 hover:bg-bg sm:flex-row sm:items-baseline sm:justify-between sm:gap-4;
+}
+.vinted-recent-list a[data-active="true"] {
+  @apply bg-bg;
+}
+.vinted-recent-ask {
+  @apply line-clamp-2 min-w-0 text-[13.5px] text-ink sm:line-clamp-1;
+}
+.vinted-recent-list .note {
+  @apply shrink-0 text-[12.5px] tabular-nums;
+}
+
+/* A look as it is worn (the Outfit in components/Vinted.tsx): a strip for each piece, head to feet, and
+   beside it (under it on a phone) the combination added up. A strip is a row of its picks that scrolls
+   sideways and snaps one to the middle; a spacer at each end lets the first and the last get there. A
+   card's width is its piece's (--w): small for a hat and for boots, wide for what is worn on the body, so
+   the stack reads as a figure. With the script, the cards beside the one worn are dimmed. */
+.outfit {
+  @apply mb-4 grid gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-start;
+}
+.outfit-figure {
+  @apply flex flex-col gap-2 overflow-hidden rounded-xl bg-surface py-3 shadow-border;
+}
+.outfit-row {
+  @apply relative;
+  --w: 6.75rem;
+}
+.outfit-row[data-place="head"],
+.outfit-row[data-place="neck"],
+.outfit-row[data-place="extra"] {
+  --w: 4rem;
+}
+.outfit-row[data-place="under"] {
+  --w: 6rem;
+}
+.outfit-row[data-place="bottom"] {
+  --w: 6.5rem;
+}
+.outfit-row[data-place="feet"] {
+  --w: 4.75rem;
+}
+/* On a phone the cards are small enough for five pieces to fit one screen; with room they grow. */
+@media (width >= 40rem) {
+  .outfit-row {
+    --w: 8.5rem;
+  }
+  .outfit-row[data-place="head"],
+  .outfit-row[data-place="neck"],
+  .outfit-row[data-place="extra"] {
+    --w: 5rem;
+  }
+  .outfit-row[data-place="under"] {
+    --w: 7.5rem;
+  }
+  .outfit-row[data-place="bottom"] {
+    --w: 8rem;
+  }
+  .outfit-row[data-place="feet"] {
+    --w: 6rem;
+  }
+}
+.outfit-label {
+  @apply pointer-events-none absolute left-2.5 top-1.5 z-10 max-w-[6.5rem] truncate rounded-full bg-surface/90 px-2 text-[11.5px] font-medium leading-5 text-ink shadow-border backdrop-blur-sm;
+}
+.outfit-count {
+  @apply left-auto right-2.5 tabular-nums text-muted;
+}
+.outfit-strip {
+  @apply relative flex gap-2 overflow-x-auto overscroll-x-contain outline-none;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.outfit-strip::-webkit-scrollbar {
+  display: none;
+}
+.outfit-strip::before,
+.outfit-strip::after {
+  content: "";
+  flex: none;
+  width: calc(50% - var(--w) / 2 - 0.5rem);
+}
+.outfit-card {
+  @apply relative flex-none;
+  width: var(--w);
+  scroll-snap-align: center;
+  transition-property: opacity, scale;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-out);
+}
+.outfit-card > a {
+  @apply block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-accent/40;
+  -webkit-tap-highlight-color: transparent;
+}
+.outfit[data-live="true"] .outfit-card[data-on="false"] {
+  opacity: 0.45;
+  scale: 0.9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .outfit-card {
+    transition-property: opacity;
+  }
+  .outfit[data-live="true"] .outfit-card[data-on="false"] {
+    scale: none;
+  }
+}
+.outfit-photo {
+  @apply block aspect-[3/4] overflow-hidden rounded-lg bg-inset outline-1 -outline-offset-1 outline-black/10;
+}
+.outfit-row[data-place="head"] .outfit-photo,
+.outfit-row[data-place="neck"] .outfit-photo,
+.outfit-row[data-place="feet"] .outfit-photo,
+.outfit-row[data-place="extra"] .outfit-photo {
+  @apply aspect-square;
+}
+.outfit-photo img {
+  @apply size-full object-cover;
+}
+.outfit-price {
+  @apply absolute bottom-1.5 left-1.5 rounded-full bg-surface/90 px-1.5 text-[12px] font-semibold leading-5 tabular-nums text-ink shadow-border backdrop-blur-sm;
+}
+/* The arrows sit over the cards at either side of the one worn, for a pointer; a finger swipes. */
+.outfit-arrow {
+  @apply absolute top-1/2 z-10 hidden size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-surface text-muted shadow-border hover:text-ink hover:shadow-border-hover disabled:pointer-events-none disabled:opacity-0;
+  transition-property: color, box-shadow, opacity, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
+}
+.outfit-arrow:active {
+  scale: 0.96;
+}
+.outfit-arrow .icon {
+  @apply size-4;
+}
+.outfit-arrow[data-side="prev"] {
+  left: calc(50% - var(--w) / 2 - 2.5rem);
+}
+.outfit-arrow[data-side="next"] {
+  right: calc(50% - var(--w) / 2 - 2.5rem);
+}
+@media (hover: hover) {
+  .outfit[data-live="true"] .outfit-arrow {
+    display: grid;
+  }
+}
+.outfit-side {
+  @apply flex min-w-0 flex-col gap-3 lg:sticky lg:top-16;
+}
+.outfit-sum {
+  @apply overflow-hidden rounded-xl bg-surface shadow-border;
+}
+.outfit-sum-head {
+  @apply flex items-baseline justify-between gap-3 px-3.5 pb-2.5 pt-3;
+}
+.outfit-sum-head h2 {
+  @apply text-[13.5px] font-semibold text-ink;
+}
+.outfit-total {
+  @apply text-[15px] font-semibold tabular-nums text-ink;
+}
+.outfit-sum li {
+  @apply border-t border-line;
+}
+.outfit-piece {
+  @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-3.5 py-2.5 hover:bg-bg;
+}
+.outfit-piece > * {
+  @apply col-start-1;
+}
+.outfit-piece > .vinted-price {
+  @apply col-start-2 row-start-1;
+}
+.outfit-piece-name {
+  @apply text-[11.5px] font-medium text-muted;
+}
+.outfit-sum-foot {
+  @apply flex items-center justify-between gap-3 border-t border-line px-3.5 py-2.5;
+}
+.outfit-sum-foot .note {
+  @apply text-[12.5px] text-pretty;
+}
+.outfit-sum-foot .btn {
+  @apply shrink-0;
+}
+.outfit-all h3 {
+  @apply mb-1.5 mt-3 text-[13px] font-semibold text-ink first:mt-0;
+}
+.outfit-all h3 .note {
+  @apply ml-1 text-[12.5px] font-normal;
+}
+
 /* The eBay page (components/Ebay.tsx): the Vinted page's ask and rows, with square product photos shown
    whole on white (eBay's are mostly products on white, not clothes worn), the five best numbered, the
    model's note from each one's page, and the rest folded under them. */
