@@ -345,6 +345,12 @@ export function openDb(runsDir: string): DatabaseSync {
       fetched_at TEXT NOT NULL,
       entries    TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS vinted_asks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ask TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      data TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS epc_certs (
       number TEXT PRIMARY KEY,
       cert   TEXT NOT NULL
@@ -468,6 +474,39 @@ export function getState(key: string): string | null {
 
 export function setState(key: string, value: string) {
   use().prepare("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, value);
+}
+
+// The Vinted page's asks (src/vinted-ask.ts), each kept whole as JSON (the plan, the questions and answers,
+// the picks) so the reader can come back to one; the module that runs them decides how long. An id is never
+// used twice (AUTOINCREMENT), so an old link cannot open another ask.
+export function saveVintedAsk(id: number | null, ask: string, data: string): number {
+  if (id === null) return Number(use().prepare("INSERT INTO vinted_asks (ask, created_at, data) VALUES (?, ?, ?)").run(ask, new Date().toISOString(), data).lastInsertRowid);
+  use().prepare("UPDATE vinted_asks SET data = ? WHERE id = ?").run(data, id);
+  return id;
+}
+
+export function getVintedAsk(id: number): string | null {
+  const row = use().prepare("SELECT data FROM vinted_asks WHERE id = ?").get(id) as { data: string } | undefined;
+  return row?.data ?? null;
+}
+
+/** The newest asks without their picks: the step each stopped at, how many picks, and how many pieces it searched for. */
+export function listVintedAsks(limit: number): { id: number; ask: string; createdAt: string; step: string | null; picks: number | null; pieces: number | null }[] {
+  return use()
+    .prepare(
+      `SELECT id, ask, created_at AS createdAt, json_extract(data, '$.step') AS step, json_array_length(data, '$.items') AS picks,
+              json_array_length(data, '$.plan.slots') AS pieces
+       FROM vinted_asks ORDER BY id DESC LIMIT ?`,
+    )
+    .all(limit) as { id: number; ask: string; createdAt: string; step: string | null; picks: number | null; pieces: number | null }[];
+}
+
+export function deleteVintedAsk(id: number) {
+  use().prepare("DELETE FROM vinted_asks WHERE id = ?").run(id);
+}
+
+export function pruneVintedAsks(before: string): number {
+  return Number(use().prepare("DELETE FROM vinted_asks WHERE created_at < ?").run(before).changes);
 }
 
 // The never-show list of a task (src/mute.ts), oldest first. A phrase is kept once, whatever its case.
